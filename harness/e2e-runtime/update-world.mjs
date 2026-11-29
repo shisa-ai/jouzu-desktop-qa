@@ -8,7 +8,13 @@ import { join, resolve } from 'node:path';
 //     USERPROFILE point into the case's root; managed_paths.rs reads LOCALAPPDATA);
 //   - the update the app downloads installs where the installer's registry entry says the app is,
 //     which is that throwaway folder;
-//   - afterwards the throwaway installation is uninstalled silently and its folder removed.
+//   - afterwards the throwaway installation is removed by the harness: its processes ended, its
+//     folder deleted, the registry entries put back. The product's uninstaller is never used to clean up:
+//     it deletes Jouzu Desktop's folders under the account's real Local AppData (the Windows known
+//     folder, not the LOCALAPPDATA variable the world sets; installer.nsi, Section Uninstall), so on an
+//     account with its own Jouzu Desktop it would remove that installation's runtime, app and logs.
+//   - a case that tests the uninstaller itself (UPD-003's last step, INST-005) runs it only when the
+//     account's real Local AppData has no Jouzu Desktop folder; otherwise that step gives no verdict.
 // The machine's own Jouzu Desktop is never moved, closed or changed.
 //
 // The installer's per-user registry entries have fixed names (the uninstall entry, the install
@@ -44,6 +50,33 @@ export function updatePaths(root) {
 }
 
 const KEYS = [UNINSTALL_KEY, `HKCU\\Software\\Shisa, Inc.\\${PRODUCT}`, 'HKCU\\Software\\Shisa.ai\\JouzuDesktop\\Preferences'];
+/** Single values the installer or app writes into shared keys (saved and put back alone, the rest of the key untouched). */
+const VALUES = [{ key: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', name: PRODUCT }];
+function readValue({ key, name }) {
+  try {
+    const text = execFileSync('reg.exe', ['query', key, '/v', name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const m = text.match(new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(REG_\\w+)\\s+(.*)$`, 'm'));
+    return m ? { type: m[1], data: m[2].trim() } : null;
+  } catch { return null; }
+}
+function writeValue({ key, name }, saved) {
+  if (saved) execFileSync('reg.exe', ['add', key, '/v', name, '/t', saved.type, '/d', saved.data, '/f'], { stdio: 'ignore' });
+  else try { execFileSync('reg.exe', ['delete', key, '/v', name, '/f'], { stdio: 'ignore' }); } catch { /* none now */ }
+}
+
+/** The account's real Jouzu Desktop folder: the Local AppData known folder, which the product's
+ *  uninstaller uses whatever LOCALAPPDATA says (installer.nsi). */
+export function accountJouzuFolder() {
+  const local = ps('[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)').trim();
+  return local ? join(local, 'Shisa.ai', 'JouzuDesktop') : null;
+}
+/** Why the product's uninstaller may not run on this account, or null when it may. */
+export function uninstallerUnsafe() {
+  const folder = accountJouzuFolder();
+  if (!folder) return 'the account\'s Local AppData folder could not be read';
+  if (existsSync(folder)) return 'this account has its own Jouzu Desktop folder in its Local AppData, which the product\'s uninstaller deletes parts of whatever the installation it removes (installer.nsi, Section Uninstall); the uninstaller is not run here';
+  return null;
+}
 
 /** Where saved registry entries wait until they are put back (outside every case's world). */
 export function backupRoot() {
@@ -59,8 +92,9 @@ export function saveKeys(install) {
     const file = join(dir, `key-${index}.reg`);
     try { execFileSync('reg.exe', ['export', key, file, '/y'], { stdio: 'ignore' }); return { key, file }; } catch { return { key, file: null }; }
   });
-  writeFileSync(join(dir, 'pending.json'), `${JSON.stringify({ savedAt: new Date().toISOString(), pid: process.pid, install, keys }, null, 2)}\n`);
-  return { dir, keys };
+  const values = VALUES.map(value => ({ ...value, saved: readValue(value) }));
+  writeFileSync(join(dir, 'pending.json'), `${JSON.stringify({ savedAt: new Date().toISOString(), pid: process.pid, install, keys, values }, null, 2)}\n`);
+  return { dir, keys, values };
 }
 /** Put those entries back exactly as saved, then drop the backup. */
 export function restoreKeys(saved) {
@@ -69,6 +103,7 @@ export function restoreKeys(saved) {
     try { execFileSync('reg.exe', ['delete', key, '/f'], { stdio: 'ignore' }); } catch { /* none now */ }
     if (file && existsSync(file)) execFileSync('reg.exe', ['import', file], { stdio: 'ignore' });
   }
+  for (const value of saved.values ?? []) writeValue(value, value.saved);
   rmSync(saved.dir, { recursive: true, force: true });
 }
 
@@ -81,8 +116,8 @@ export async function restorePending() {
   for (const name of readdirSync(root).sort().reverse()) {
     const dir = join(root, name);
     let pending; try { pending = JSON.parse(readFileSync(join(dir, 'pending.json'), 'utf8')); } catch { continue; }
-    if (pending.install && existsSync(pending.install)) { try { await uninstallFrom({ install: pending.install }, process.env); } catch { /* the entries are put back regardless */ } }
-    restoreKeys({ dir, keys: pending.keys });
+    if (pending.install && existsSync(pending.install)) { try { await removeInstallation({ install: pending.install }); } catch { /* the entries are put back regardless */ } }
+    restoreKeys({ dir, keys: pending.keys, values: pending.values });
     done.push({ savedAt: pending.savedAt, install: pending.install });
   }
   return done;
@@ -127,8 +162,22 @@ export async function installInto(installer, paths, env) {
   return exe;
 }
 
-/** Remove the throwaway installation: its silent uninstaller removes its registry entries and shortcuts. */
+/** Remove the throwaway installation without the product's uninstaller: end its processes and delete its
+ *  folder. Its registry entries are put back by restoreKeys; it was installed with /NS, so it has no shortcuts. */
+export async function removeInstallation(paths) {
+  const until = Date.now() + 120_000;
+  while (existsSync(paths.install)) {
+    endAppProcesses(paths.install);
+    try { rmSync(paths.install, { recursive: true, force: true, maxRetries: 5, retryDelay: 1_000 }); } catch (error) { if (Date.now() > until) throw new Error(`the test installation ${paths.install} could not be deleted: ${error.message}`); }
+    if (existsSync(paths.install)) await new Promise(r => setTimeout(r, 1_000));
+  }
+  return { removed: true };
+}
+
+/** Run the product's own silent uninstaller (a case that tests it). Refuses when it is not safe on this account. */
 export async function uninstallFrom(paths, env) {
+  const unsafe = uninstallerUnsafe();
+  if (unsafe) return { removed: false, unsafe };
   endAppProcesses(paths.install);
   const uninstaller = join(paths.install, 'uninstall.exe');
   if (existsSync(uninstaller)) await runSilently(uninstaller, ['/S'], 5 * 60_000, env);

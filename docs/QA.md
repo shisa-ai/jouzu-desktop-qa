@@ -142,7 +142,10 @@ holds only fixture data. Small files only; the world itself is deleted.
   installed into the case's own folder, with its own data and profile folders,
   and the installer's per-user entries are saved and put back exactly. An
   installation already on the account, wherever its folders are, is never
-  moved, closed or changed.
+  moved, closed or changed. A step whose product code cannot be pointed at the
+  case's world (the Windows uninstaller deletes folders under the account's
+  real Local AppData) runs only where that location holds no installation,
+  and otherwise gives no verdict.
 - A case's result never depends on the order cases run in.
 
 ### 5.4 What a case must not do

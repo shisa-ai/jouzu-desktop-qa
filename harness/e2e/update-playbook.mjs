@@ -263,6 +263,7 @@ add("UPD-003 The install folder after an update is clean", "After an update Sett
   await control("/update/quit");
   const removed = await control("/update/uninstall");
   if (removed.error) { c.fail(`the silent uninstall failed: ${removed.error}`); return; }
+  if (removed.unsafe) { c.noVerdict(`silent uninstall step not run: ${removed.unsafe}`); return; }
   if (!removed.uninstalled) c.fail("the silent uninstall did not remove the app");
   if (!removed.dataKept) c.fail(`the silent uninstall removed the data folder (left: ${removed.left.join(", ")})`);
 }, { scenario: "U2" });
