@@ -48,16 +48,16 @@ jobs:
     environment: qa
     timeout-minutes: 600
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: qa
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ env.PRODUCT_REPO }}
           ref: v${{ inputs.version }}
           path: product
           sparse-checkout: packaging/desktop/extensions
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Tools
@@ -157,7 +157,7 @@ jobs:
           exit $code
       - name: Publish the evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: qa-${{ inputs.version }}-${{ inputs.role }}
           path: |
