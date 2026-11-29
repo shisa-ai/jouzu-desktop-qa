@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { startFixtureServer } from './fixture-server.mjs';
 import { startNetworkSwitch } from './network-switch.mjs';
 import { endGroup, quitApp, startApp } from './app-window.mjs';
-import { appProcesses, endAppProcesses, installedVersion, installInto, removeInstallation, restoreKeys, restorePending, saveKeys, startInstalled, uninstallFrom, updatePaths } from './update-world.mjs';
+import { appProcesses, endAppProcesses, installedVersion, installInto, removeInstallation, accountFolders, restoreKeys, restorePending, saveKeys, startInstalled, uninstallFrom, uninstallerUnsafe, uninstallInWindow, updatePaths } from './update-world.mjs';
 
 // The abnormal-path exam: e2e/abnormal-playbook.mjs on a throwaway home, with a world the
 // playbook can break and repair (provider faults, runtime kills, a slow runtime start, a
@@ -433,6 +433,12 @@ function suspend(pids, on) {
  *   POST /app/end {name, how, ms}     how "quit" (as a person quits) or "kill"; answers what was left after ms
  *   POST /app/file {name, path, remove}  remove a file or folder under its managed folder
  *   GET  /app/file?name=&path=        read one back
+ * The uninstall case (INST-005, Windows, ABN_WORLD=installed-app, ABN_SETUP = the version under test's setup .exe):
+ *   POST /uninstall/prepare {port}    install into a throwaway folder and use it once; answers {unsafe} instead when
+ *                                     the account's real Local AppData or AppData holds Jouzu Desktop folders
+ *   POST /uninstall/run {deleteData}  the uninstaller's own window driven (uninstall-ui.ps1); answers what it said and
+ *                                     what is left of the app and its data
+ *   POST /uninstall/cleanup           remove the installation and everything the case made, put the registry back
  */
 function worldServer(stack) {
   const server = createServer((request, response) => {
@@ -614,11 +620,61 @@ function worldServer(stack) {
           }
           if (url.pathname === '/update/restore') {
             // The throwaway installation removed and the registry entries put back as they were.
+            if (stack.uninstall) await stack.cleanupUninstall();
             if (stack.update) await removeInstallation(stack.update);
             restoreKeys(stack.keys);
             stack.update = null; stack.keys = null;
             return reply({ restored: true });
           }
+        }
+        if (url.pathname.startsWith('/uninstall/')) {
+          // INST-005: the product's uninstaller in its own window. It acts on the account's real Local AppData and
+          // AppData (known folders), so the case runs only where no Jouzu Desktop folder is there before it starts,
+          // uses those folders for the test installation, and removes all it made there afterwards.
+          if (!updateWorld) throw new Error('the uninstall case runs on Windows with ABN_WORLD=installed-app');
+          const paths = updatePaths(stack.paths.root);
+          if (url.pathname === '/uninstall/prepare') {
+            if (!stack.uninstall) {
+              const unsafe = uninstallerUnsafe();
+              if (unsafe) return reply({ unsafe });
+              const real = accountFolders();
+              stack.uninstall = { real, shisaExisted: existsSync(real.shisa) };
+              stack.keys ??= saveKeys(paths.install);
+            }
+            const { real } = stack.uninstall;
+            const setup = process.env.ABN_SETUP;
+            if (!setup || !existsSync(setup)) throw new Error('ABN_SETUP (the setup .exe of the version under test) is not set');
+            try { execFileSync('reg.exe', ['add', 'HKCU\\Software\\Shisa.ai\\JouzuDesktop\\Preferences', '/v', 'Installer Language', '/t', 'REG_SZ', '/d', '1033', '/f'], { stdio: 'ignore' }); } catch { /* the installer asks or uses the system language */ }
+            mkdirSync(paths.profile, { recursive: true });
+            const env = { ...cleanEnv(stack.paths.root, {}), HOME: paths.profile, USERPROFILE: paths.profile, LOCALAPPDATA: real.local, APPDATA: real.roaming };
+            stack.uninstallEnv = env;
+            stack.update = paths;
+            const exe = await installInto(setup, paths, env);
+            startInstalled(paths, env, input.port, stack.paths.workspace);
+            const data = join(real.managed, 'data');
+            const until = Date.now() + 90_000;
+            while (!existsSync(data) && Date.now() < until) await sleep(1_000);
+            const started = existsSync(data);
+            endAppProcesses(paths.install);
+            // What the person made by using the app, marked so the case can see whether it stays.
+            mkdirSync(data, { recursive: true });
+            writeFileSync(join(data, 'qa-inst-005.txt'), 'kept unless the person chose to delete app data\n');
+            return reply({ exe, data, startedData: started, install: paths.install });
+          }
+          if (url.pathname === '/uninstall/run') {
+            const { real } = stack.uninstall ?? {};
+            if (!real) throw new Error('/uninstall/prepare first');
+            endAppProcesses(paths.install);
+            const raw = uninstallInWindow(paths.install, Boolean(input.deleteData), join(stack.paths.root, `uninstall-${Date.now()}.json`));
+            // What the window said, with the account's own folders written as placeholders (results can be published).
+            const hide = text => typeof text !== 'string' ? text : text.split(real.local).join('<Local AppData>').split(real.roaming).join('<AppData>').split(paths.install).join('<test installation>');
+            const seen = { ...raw, windowTexts: (raw.windowTexts ?? []).map(hide), checkbox: hide(raw.checkbox), confirmation: hide(raw.confirmation), error: hide(raw.error) };
+            const until = Date.now() + 60_000;
+            while (existsSync(join(paths.install, `Jouzu Desktop.exe`)) && Date.now() < until) await sleep(1_000);
+            const data = join(real.managed, 'data');
+            return reply({ seen, dataShown: '<Local AppData>\\Shisa.ai\\JouzuDesktop\\data', appRemoved: !existsSync(join(paths.install, 'Jouzu Desktop.exe')), dataThere: existsSync(data), markerThere: existsSync(join(data, 'qa-inst-005.txt')), workspaceThere: existsSync(stack.paths.workspace), managedLeft: existsSync(real.managed) ? readdirSync(real.managed) : [] });
+          }
+          if (url.pathname === '/uninstall/cleanup') { await stack.cleanupUninstall(); return reply({ cleaned: true }); }
         }
         if (url.pathname.startsWith('/app/')) {
           if (!process.env.ABN_APP) throw new Error('ABN_APP is not set: no installed app to start');
@@ -751,6 +807,17 @@ try {
     const fixture = await startFixtureServer(0);
     fixturePortNow = fixture.port;
     const stack = { pkg, paths: makeRoot(fixture.port, pkg) };
+    /** INST-005's cleanup: the test installation removed, and every folder it made in the account's real
+     *  Local AppData and AppData deleted (none of them existed before the case: uninstallerUnsafe). */
+    stack.cleanupUninstall = async () => {
+      if (!stack.uninstall) return;
+      const { real, shisaExisted } = stack.uninstall;
+      if (stack.update) await removeInstallation(stack.update);
+      for (const folder of [real.managed, ...real.webview]) rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 1_000 });
+      if (!shisaExisted && existsSync(real.shisa) && !readdirSync(real.shisa).length) rmSync(real.shisa, { recursive: true, force: true });
+      restoreKeys(stack.keys);
+      stack.uninstall = null; stack.update = null; stack.keys = null;
+    };
     if (offlineWorld) networkNow = await startNetworkSwitch({ blocked: true });
     let browser = null;
     if (updateWorld) {
@@ -777,6 +844,7 @@ try {
     if (networkNow) { await networkNow.close(); networkNow = null; }
     if (stack.host) kill(stack.host.pid);
     if (stack.shell) kill(stack.shell.pid);
+    if (stack.uninstall) { try { await stack.cleanupUninstall(); } catch (error) { report.runs.push({ error: `could not remove what the uninstall case made: ${error.message}` }); } }
     if (stack.update || stack.keys) { try { if (stack.update) await removeInstallation(stack.update); restoreKeys(stack.keys); } catch (error) { report.runs.push({ error: `could not remove the test installation or put the registry entries back: ${error.message}` }); } }
     for (const app of stack.apps?.values() ?? []) endGroup(app.group);
     try { cpSync(join(stack.paths.home, 'logs'), join(out, `logs-${language}`), { recursive: true }); } catch { /* no logs */ }

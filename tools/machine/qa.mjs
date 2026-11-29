@@ -167,6 +167,7 @@ function preparePackage() {
     const unpacked = join(folder, 'unpacked');
     if (!existsSync(unpacked)) execFileSync(sevenZipPath, ['x', '-y', `-o${unpacked}`, setup], { stdio: 'ignore' });
     env.ABN_INSTALL = unpacked;
+    env.ABN_SETUP = setup;   // INST-005 installs it into a throwaway folder
     if (role === 'windows-upgrade') {
       const { plan } = planOf(version);
       env.ABN_UPDATE_FROM_RELEASE = download(plan.updateFrom.release, '*_x64-setup.exe', join(qaHome, 'packages', plan.updateFrom.release));

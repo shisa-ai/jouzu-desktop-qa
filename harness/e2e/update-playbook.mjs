@@ -268,6 +268,48 @@ add("UPD-003 The install folder after an update is clean", "After an update Sett
   if (!removed.dataKept) c.fail(`the silent uninstall removed the data folder (left: ${removed.left.join(", ")})`);
 }, { scenario: "U2" });
 
+add("INST-005 Uninstall keeping or deleting data does what was chosen", "The uninstaller names the real data location; keeping data keeps it, deleting data removes only it.", async c => {
+  // The product's uninstaller acts on the account's real Local AppData and AppData, so the exam runs it only
+  // where no Jouzu Desktop folder is there, and removes everything the case made there afterwards.
+  const named = (seen, when) => {
+    // Every folder the window names for the app's data must be the one where the data is.
+    const texts = [...(seen.windowTexts ?? []), seen.checkbox ?? "", seen.confirmation ?? ""];
+    for (const path of texts.join("\n").match(/(?:<[A-Za-z ]+>|[A-Za-z]:)\\[^\s"'()（）]*JouzuDesktop\\data\b/g) ?? []) {
+      if (!path.startsWith("<Local AppData>\\Shisa.ai\\JouzuDesktop\\data")) c.fail(`${when}, the uninstaller names ${path} for the data; the data is in <Local AppData>\\Shisa.ai\\JouzuDesktop\\data (#102)`);
+    }
+  };
+  const prepare = async when => {
+    const made = await control("/uninstall/prepare", { port });
+    if (made.error) { c.fail(`${when}: the test installation could not be made: ${made.error}`); return null; }
+    if (made.unsafe) { c.noVerdict(`not run: ${made.unsafe}`); return null; }
+    if (!made.startedData) c.note(`${when}: the app made no data folder within 90 s; the case made it`);
+    return made;
+  };
+  try {
+    if (!await prepare("first install")) return;
+    const keep = await control("/uninstall/run", { deleteData: false });
+    if (keep.error) { c.fail(`uninstalling and keeping data: ${keep.error}`); return; }
+    if (keep.seen?.error) { c.fail(`uninstalling and keeping data: ${keep.seen.error}`); return; }
+    c.note(`check box: "${keep.seen.checkbox}"`);
+    named(keep.seen, "keeping data");
+    if (!keep.appRemoved) c.fail("after uninstalling and keeping data, the app is still in its folder");
+    if (!keep.markerThere) c.fail(`choosing to keep data, the data in ${keep.dataShown} was removed`);
+
+    if (!await prepare("second install")) return;
+    const removed = await control("/uninstall/run", { deleteData: true });
+    if (removed.error) { c.fail(`uninstalling and deleting data: ${removed.error}`); return; }
+    if (removed.seen?.error) { c.fail(`uninstalling and deleting data: ${removed.seen.error}`); return; }
+    named(removed.seen, "deleting data");
+    if (!removed.seen.confirmation) c.fail("choosing to delete data, no confirmation said what is deleted");
+    else if (!removed.seen.confirmation.includes(removed.dataShown)) c.fail(`the confirmation does not name the data location ${removed.dataShown}: "${removed.seen.confirmation.replace(/\s+/g, " ").slice(0, 300)}"`);
+    if (!removed.appRemoved) c.fail("after uninstalling and deleting data, the app is still in its folder");
+    if (removed.dataThere) c.fail(`choosing to delete data, ${removed.dataShown} is still there`);
+    if (!removed.workspaceThere) c.fail("deleting app data also removed the person's project folder");
+  } finally {
+    await control("/uninstall/cleanup").catch(() => {});
+  }
+}, { scenario: "U1" });
+
 add("UPD-005 Switching the update channel release, QA, release keeps data", "Moving from the release channel to the QA channel and back (installing the older stable build) keeps every session and setting in both directions.", async c => {
   const before = await usedEarlier(c, "release");
   if (!before) return;
