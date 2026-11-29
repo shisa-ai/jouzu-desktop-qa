@@ -580,8 +580,7 @@ function worldServer(stack) {
             const installer = { release: process.env.ABN_UPDATE_FROM_RELEASE, rc: process.env.ABN_UPDATE_FROM_RC }[input.from ?? 'release'];
             if (!installer || !existsSync(installer)) throw new Error(`no installer for "${input.from}" (ABN_UPDATE_FROM_${String(input.from ?? 'release').toUpperCase()})`);
             for (const dir of [paths.localappdata, paths.appdata, paths.profile, join(paths.profile, 'AppData', 'Local'), join(paths.profile, 'AppData', 'Roaming')]) mkdirSync(dir, { recursive: true });
-            // Only on a clean account: with the account's own installation there, nothing is installed and no entry is touched.
-            if (!stack.keys && installedVersion()) throw new Error(`this account has its own Jouzu Desktop (${installedVersion()} in the registry); the update world runs only on a clean account and touched nothing`);
+            // An installation already on the account keeps its registry entries: they are saved here and put back exactly (update-world.mjs).
             stack.keys ??= saveKeys(paths.install);
             stack.update = paths;
             const exe = await installInto(installer, paths, appEnv());

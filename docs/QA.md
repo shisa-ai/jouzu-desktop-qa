@@ -59,7 +59,7 @@ language is in scope.
 | L2 Integration | Do host, runtime control and packaging pieces work together? | product repo (`host/tests`, `packaging/desktop/*.test.mjs`) | the author | CI, every PR | the PR |
 | L3 Product end-to-end | Does the UI behave correctly against a mocked or source-built host? | product repo (`apps/desktop/e2e/*.spec.ts`) | the author | CI, every PR | the PR |
 | L4 Release cases | Will a person using the shipped package hit a problem? | QA repo (`release-checks/cases`, `harness/`) | QA | every milestone release candidate | the release |
-| L5 Install, update, first run | Does the package install, update in place and start for a new user on each platform? | QA repo (cases of scenarios U1–U3) | QA | every milestone release candidate, on clean machines | the release |
+| L5 Install, update, first run | Does the package install, update in place and start for a new user on each platform? | QA repo (cases of scenarios U1–U3) | QA | every milestone release candidate, isolated on every machine role | the release |
 | L6 UI atlas | What does every screen look like and say, and what changed since the last version? | QA repo (`harness/e2e/ui-states.mjs`, `atlas/`, `viewer/`) | QA | every milestone release candidate | the release (every change marked intended or regression) |
 
 Rules between layers:
@@ -138,8 +138,11 @@ holds only fixture data. Small files only; the world itself is deleted.
   or crash alike. The runner checks disk space before each case.
 - A case stops only processes it started. It never presses update, install,
   sign-out, remove or delete outside its own world.
-- Install and update cases run on a clean machine, never on a
-  machine with a person's installation.
+- Install and update cases are isolated like every other case: the package is
+  installed into the case's own folder, with its own data and profile folders,
+  and the installer's per-user entries are saved and put back exactly. An
+  installation already on the account, wherever its folders are, is never
+  moved, closed or changed.
 - A case's result never depends on the order cases run in.
 
 ### 5.4 What a case must not do
@@ -175,7 +178,7 @@ holds only fixture data. Small files only; the world itself is deleted.
 - A machine role (for example a clean Windows account, a Windows account with
   the last release installed to update from, a clean macOS account, a clean
   Linux account) is a list of requirements: operating system, a normal user
-  account with no Jouzu Desktop of its own, tools, network access and the
+  account (its own Jouzu Desktop, if any, is never touched), tools, network access and the
   secrets it needs. A role never names or means a particular computer.
 - Everything a run needs comes from the QA repository, the published
   packages, or a credential set locally under its placeholder name. Nothing comes from a

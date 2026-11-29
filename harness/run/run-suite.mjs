@@ -127,6 +127,9 @@ writeFileSync(join(out, 'run.json'), `${JSON.stringify({
 }, null, 2)}\n`);
 
 function harnessCommit() {
+  // A copy downloaded as an archive (tools/machine) has no Git: its .qa-commit names the commit.
+  const recorded = join(here, '..', '..', '.qa-commit');
+  if (existsSync(recorded)) return readFileSync(recorded, 'utf8').trim();
   try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim(); } catch { return 'unknown'; }
 }
 
@@ -189,21 +192,6 @@ function caseTemp(folder, world = null) {
 /** One case, once, in its own world. Resolves to a result record; never throws. */
 async function runOnce(item, phase, attempt) {
   const folder = join(out, 'cases', item.language, `${slug(item.name)}${phase === 'rerun' ? `-rerun-${attempt}` : ''}`);
-  // Install and update cases change what an installer leaves on the account (registry entries,
-  // shortcuts, the install location the update follows). They run only on a clean account
-  // (docs/QA.md 5.3): on an account that has its own Jouzu Desktop they record ERROR and start nothing.
-  const own = INSTALL_WORLDS.has(item.world) ? ownInstallation() : null;
-  if (own) {
-    mkdirSync(folder, { recursive: true });
-    const record = {
-      id: item.id, case: item.name, language: item.language, suite: item.suite, layer: item.layer, scenario: item.scenario, playbook: relative(join(here, '..', 'e2e'), item.playbook).split('\\').join('/'), phase, attempt, role, platform,
-      status: 'ERROR', problems: [`not run: this account has its own Jouzu Desktop (${own}); install and update cases run only on a clean account, and nothing on this one was touched`], notes: [], ms: 0, exitCode: null,
-      evidence: relative(out, folder).split('\\').join('/'), leftProcesses: [], at: new Date().toISOString(),
-    };
-    appendFileSync(resultsFile, `${JSON.stringify(record)}\n`);
-    console.log(`${record.status} [${item.language}] ${item.name}: ${record.problems[0]}`);
-    return record;
-  }
   const temp = caseTemp(folder, item.world);
   const started = Date.now();
   const log = join(folder, 'exam.log');
@@ -338,17 +326,9 @@ function checkDisk() {
 // ---- The seed: the package under test installed once, as a first run does (#26). ----
 // Cases that are not about the first run link its runtime/, app/ and bin/ in (ABN_MANAGED, ABN_APP_SEED),
 // so every case runs on the version under test and none on what was last installed on this machine.
-// The account's own Jouzu Desktop folder is never read; whether one exists is recorded as a fact.
+// The account's own Jouzu Desktop is never read or touched: every case, install and update cases
+// included, runs isolated in its own world (docs/QA.md 2.3). Whether the account has one is recorded as a fact.
 const packaged = Boolean(process.env.ABN_SHELL || process.env.ABN_INSTALL || process.env.ABN_APP);
-const INSTALL_WORLDS = new Set(['installed-app', 'installed-package']);
-/** What shows this account has its own Jouzu Desktop: its data folder, or (Windows) the installer's uninstall entry. Null when clean. */
-function ownInstallation() {
-  if (existsSync(ownJouzu())) return 'its data folder exists';
-  if (process.platform === 'win32') {
-    try { execFileSync('reg.exe', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Jouzu Desktop'], { stdio: 'ignore' }); return 'the installer\'s uninstall entry exists'; } catch { /* none */ }
-  }
-  return null;
-}
 function ownJouzu() {
   if (process.platform === 'win32') return join(process.env.LOCALAPPDATA ?? '', 'Shisa.ai', 'JouzuDesktop', 'data');
   if (process.platform === 'darwin') return join(process.env.HOME ?? '', 'Library', 'Application Support', 'Shisa.ai', 'JouzuDesktop');
