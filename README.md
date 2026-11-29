@@ -68,6 +68,45 @@ scenarios that use them live here.
 | `.github/workflows/checks.yml` | Every PR: public scan, catalog check, self-test of the scripts. It runs no cases. |
 | `tools/scan-public.mjs` | Checks files about to be committed for keys, tokens, personal folders and private names. |
 
+## Test machines
+
+A test machine is set up once and then runs a round with one command. Nothing is installed
+on the machine: the setup downloads portable copies of Node.js, the GitHub CLI and (Windows)
+7-Zip into one folder, `QA_HOME` (default `<home>/jouzu-qa`), checks each against its
+published checksum, and adds nothing to PATH, a shell profile or the registry. The product
+under test therefore sees the machine as it is; a machine without Git stays without Git
+(QA needs no Git: this repository and the product's extensions are downloaded as archives).
+
+Set up, as the normal user who runs QA (run it again to update):
+
+```
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/shisa-ai/jouzu-desktop-qa/main/tools/machine/setup.ps1 -OutFile setup.ps1
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Role windows-clean      # or windows-upgrade
+
+# macOS (Linux the same, role linux-clean)
+curl -fsSLO https://raw.githubusercontent.com/shisa-ai/jouzu-desktop-qa/main/tools/machine/setup.sh
+sh setup.sh macos-clean
+```
+
+It ends with `qa.mjs check`: one line per requirement, `OK`, `MISSING` (with what to do) or
+`NOTE` (a fact, such as a Git on PATH that the product can see). Then put the credentials into `QA_HOME/credentials.env` (see
+"Credentials" below; the file is made readable only by this account) and check again:
+
+```
+<QA_HOME>/tools/node/node.exe <QA_HOME>/repo/tools/machine/qa.mjs check --role <role> --version <version>   # Windows
+<QA_HOME>/tools/node/bin/node <QA_HOME>/repo/tools/machine/qa.mjs check --role <role> --version <version>   # macOS, Linux
+```
+
+A round is then one command, `qa.mjs run --role <role> --version <version>`. It runs the
+round's frozen plan (`release-checks/<version>/plan.json`) at the QA commit the plan names
+(fetched once into `QA_HOME/rounds/<commit>`), checks the machine, downloads the package under
+test and checks it against `SHA256SUMS.txt`, unpacks it (the Windows installer is unpacked,
+never run; for `windows-upgrade` the plan's `updateFrom` installers are fetched too), and runs
+the suite with the results in `QA_HOME/runs/<version>/<role>`. FAILs are filed in the product
+repository and ERRORs in this one, with `QA_BOT_TOKEN`. `--trial` runs a plan that is not
+frozen yet and files nothing. `qa.mjs package` only prepares the package.
+
 ## Run the cases against a version
 
 On a test machine only, as a normal user (the runner refuses an administrator),
@@ -90,10 +129,10 @@ and stops with exit code 2 when the machine does not meet the role.
 
 | Role | Platform | Account | Inputs | Runs |
 |---|---|---|---|---|
-| `windows-clean` | Windows | normal user, no Jouzu Desktop of its own | the package under test | every Windows case (UPD cases need the earlier installers, else ERROR) |
-| `windows-upgrade` | Windows | normal user, no Jouzu Desktop of its own | the package under test, `ABN_UPDATE_FROM_RELEASE`, `ABN_UPDATE_FROM_RC`, `ABN_UPDATE_TO` | only the update cases (world `installed-app`) |
-| `linux-clean` | Linux | normal user (not root), no Jouzu Desktop of its own; `xvfb`, `dbus`, `webkit2gtk-driver` | the package under test | every Linux case |
-| `macos-clean` | macOS (Apple silicon) | normal user (not root), no Jouzu Desktop of its own | the package under test | every macOS case |
+| `windows-clean` | Windows | normal user | the package under test | every Windows case (UPD cases need the earlier installers, else ERROR) |
+| `windows-upgrade` | Windows | normal user | the package under test, `ABN_UPDATE_FROM_RELEASE`, `ABN_UPDATE_FROM_RC`, `ABN_UPDATE_TO` | only the update cases (world `installed-app`) |
+| `linux-clean` | Linux | normal user (not root); `xvfb`, `dbus`, `webkit2gtk-driver` | the package under test | every Linux case |
+| `macos-clean` | macOS (Apple silicon) | normal user (not root) | the package under test | every macOS case |
 
 A test round's plan is
 `release-checks/<version>/plan.json` in this repository (docs/QA.md 9.2, step 3): its choices
@@ -107,7 +146,10 @@ For an installed package (`ABN_SHELL`, `ABN_INSTALL`, `ABN_APP`) the runner firs
 installs the package under test once, as a person's first run does, into `<out>/seed`,
 and links that seed's runtime into every case that is not about the first run. No case
 uses the machine's own Jouzu Desktop installation; the exam refuses a seed that is the
-account's own Jouzu Desktop folder. `run.json` records whether the account has one.
+account's own Jouzu Desktop folder. Install and update cases run isolated too, so an
+account that has its own Jouzu Desktop, wherever its folders are, runs every case and that
+installation is never moved, closed or changed (docs/QA.md 2.3). `run.json` records whether
+the account has one.
 
 What each world needs besides the app under test:
 
@@ -151,8 +193,12 @@ read and write on the product and QA repositories only); never with a person's
 sign-in. Without the token, or when GitHub refuses it, the run ends with exit
 code 4 and `issue-actions.json` holds what to file.
 
-Credentials: this repository holds none. Whoever runs it sets them on their own
-machine as environment variables, never in a file in this repository:
+Credentials: this repository holds none. On a test machine they go into
+`QA_HOME/credentials.env` (made by the setup, readable only by that account, `NAME=value`
+per line), or into the environment, which wins; never into a file in this repository.
+`qa.mjs check` says which are set, never their values. `GH_TOKEN` there is optional: a
+token that can read the product's releases, if the GitHub CLI in `QA_HOME/tools` is not
+signed in. Without `qa.mjs`:
 
 ```
 export QA_BOT_TOKEN=<the QA bot's token>                  # filing issues

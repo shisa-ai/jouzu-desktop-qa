@@ -11,25 +11,25 @@ export const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').repla
 export const ROLE_REQUIREMENTS = {
   'windows-clean': {
     platform: 'windows',
-    account: 'a normal user (not an administrator) with no Jouzu Desktop of its own',
+    account: 'a normal user (not an administrator); any Jouzu Desktop of its own is never touched',
     needs: [],
     runs: 'every Windows case; the UPD cases also need the earlier installers (ABN_UPDATE_FROM_RELEASE, ABN_UPDATE_FROM_RC), else they record ERROR',
   },
   'windows-upgrade': {
     platform: 'windows',
-    account: 'a normal user (not an administrator) with no Jouzu Desktop of its own',
+    account: 'a normal user (not an administrator); any Jouzu Desktop of its own is never touched',
     needs: ['ABN_UPDATE_FROM_RELEASE', 'ABN_UPDATE_FROM_RC', 'ABN_UPDATE_TO'],
     runs: 'only the update cases (world installed-app): each installs the earlier version into a throwaway folder and updates it in the app',
   },
   'linux-clean': {
     platform: 'linux',
-    account: 'a normal user (not root) with no Jouzu Desktop of its own; xvfb, dbus and webkit2gtk-driver installed',
+    account: 'a normal user (not root); any Jouzu Desktop of its own is never touched; xvfb, dbus and webkit2gtk-driver installed',
     needs: [],
     runs: 'every Linux case',
   },
   'macos-clean': {
     platform: 'macos',
-    account: 'a normal user (not root) with no Jouzu Desktop of its own',
+    account: 'a normal user (not root); any Jouzu Desktop of its own is never touched',
     needs: [],
     runs: 'every macOS case',
   },

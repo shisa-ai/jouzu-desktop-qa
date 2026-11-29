@@ -39,6 +39,10 @@ or the specification disagree, the rules and the specification win.
 - QA runs never run in GitHub CI. The only workflow is `checks`, which checks
   this repository's own scripts on each pull request. Never add a workflow that
   runs cases.
+- Never install a tool on a test machine for QA (Git, Node.js, 7-Zip or any
+  other): the product under test would see it, and a state such as "no Git"
+  could no longer be tested. `tools/machine/setup.ps1` and `setup.sh` keep
+  portable copies in `QA_HOME` and add nothing to PATH.
 - A security problem found while testing is never written here, in an issue or
   in a commit: tell the maintainers privately.
 - Work on a branch and open a pull request. Only QA and the maintainers merge;

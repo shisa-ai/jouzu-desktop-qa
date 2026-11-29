@@ -1,0 +1,45 @@
+{
+  "planId": "1.1.5-rc.3 frozen 1",
+  "version": "1.1.5-rc.3",
+  "baselineVersion": "1.1.4",
+  "frozen": true,
+  "qaCommit": "9cabb5f6b0d53d0282b1e0976429c066e337f595",
+  "purpose": "Suite A: every automated case, in every language its catalog entry lists, on each role a test machine provides. rc.3 is run as published; no fix is confirmed in this round.",
+  "roles": {
+    "windows-clean": [
+      "en",
+      "ja",
+      "zh-Hans",
+      "zh-Hant"
+    ],
+    "windows-upgrade": [
+      "en",
+      "ja",
+      "zh-Hans",
+      "zh-Hant"
+    ],
+    "macos-clean": [
+      "en",
+      "ja",
+      "zh-Hans",
+      "zh-Hant"
+    ]
+  },
+  "rolesNote": "No Linux test machine exists yet, so linux-clean is not in this round; the report lists the Linux cases as not run. Languages: every supported interface language (docs/QA.md section 1).",
+  "updateFrom": {
+    "release": "1.1.4",
+    "rc": "1.1.5-rc.2"
+  },
+  "updateFromNote": "windows-upgrade installs these earlier versions into throwaway folders and updates them to rc.3 in the app (UPD cases).",
+  "select": {},
+  "caseTimeoutMinutes": 15,
+  "caseTimeoutNote": "15 min: INST-001 and INST-006 (a new user) download and install the runtime inside the case.",
+  "reruns": 3,
+  "fixes": [],
+  "confirmation": [],
+  "declaredSkips": [],
+  "issueRepo": "shisa-ai/jouzu-desktop",
+  "qaRepo": "shisa-ai/jouzu-desktop-qa",
+  "acceptance": [],
+  "howToRun": "On a test machine set up with tools/machine (README \"Test machines\"): qa.mjs run --role <role> --version 1.1.5-rc.3. It runs this plan at qaCommit."
+}

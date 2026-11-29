@@ -15,11 +15,9 @@ The runner judges each case by its own checks; you do not judge, edit or excuse 
 - Use a test machine, logged in as a **normal user**. The runner refuses root
   and administrators (exit 2). On Linux, installing packages may need `sudo`; the run itself
   must not.
-- Use an account with no Jouzu Desktop of its own (a clean test user). The
-  harness never reads or changes the account's Jouzu Desktop folder, and `run.json` records
-  whether one exists. Install and update cases (worlds `installed-app`, `installed-package`)
-  run only on a clean account; on one with its own Jouzu Desktop they record ERROR and touch
-  nothing.
+- Any normal account will do, with or without its own Jouzu Desktop. Every case, install
+  and update cases included, runs isolated in its own world; the account's own Jouzu Desktop
+  is never read, moved, closed or changed, and `run.json` records whether one exists.
 - Needs: Node.js 22 or later, git, network access to github.com, the Jouzu runtime download
   (the app installs its runtime on first run) and npm. On Linux, for the installed-app cases
   (INST-002/003/004): `xvfb`, `dbus` and `webkit2gtk-driver` (named
@@ -38,7 +36,22 @@ The runner judges each case by its own checks; you do not judge, edit or excuse 
 - Never write a machine name, user name, personal path, key or token into this repository,
   an issue or a commit. The repository is public.
 
-## 1. Get the harness
+## 1. On a set-up test machine: one command
+
+If the machine was set up with `tools/machine/setup.ps1` or `setup.sh` (README "Test
+machines"), the whole round is:
+
+```
+<QA_HOME node> <QA_HOME>/repo/tools/machine/qa.mjs check --role <role> --version <version>   # must end "ready"
+<QA_HOME node> <QA_HOME>/repo/tools/machine/qa.mjs run   --role <role> --version <version>
+```
+
+It runs the frozen plan at its QA commit, gets and checks the package, and files the issues.
+Then go to step 4 to read the report. Never install a tool on the machine for a run (no Git,
+no Node.js, no 7-Zip from an installer): the product under test would see it. The steps below
+are the same round by hand, for a machine that is not set up.
+
+## 1a. Get the harness
 
 ```
 git clone https://github.com/shisa-ai/jouzu-desktop-qa
@@ -85,8 +98,8 @@ export ABN_APP=/usr/bin/jouzu-desktop                                       # on
 export ABN_EXTENSIONS="$(cd ../product/packaging/desktop/extensions && pwd)"
 ```
 
-Windows: do not install the package on the account (an account with its own Jouzu Desktop
-gets ERROR for every install and update case). Unpack it instead; 7-Zip reads the installer:
+Windows: do not install the package on the account; the cases install it into their own
+throwaway folders. Unpack it instead; 7-Zip reads the installer:
 
 ```
 gh release download "v%V%" -R shisa-ai/jouzu-desktop -p "*_x64-setup.exe" -p SHA256SUMS.txt -D ..\pkg
