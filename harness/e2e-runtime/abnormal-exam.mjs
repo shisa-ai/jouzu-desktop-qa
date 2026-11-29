@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { startFixtureServer } from './fixture-server.mjs';
 import { startNetworkSwitch } from './network-switch.mjs';
 import { endGroup, quitApp, startApp } from './app-window.mjs';
-import { appProcesses, endAppProcesses, installedVersion, installInto, restoreKeys, restorePending, saveKeys, startInstalled, uninstallFrom, updatePaths } from './update-world.mjs';
+import { appProcesses, endAppProcesses, installedVersion, installInto, removeInstallation, restoreKeys, restorePending, saveKeys, startInstalled, uninstallFrom, updatePaths } from './update-world.mjs';
 
 // The abnormal-path exam: e2e/abnormal-playbook.mjs on a throwaway home, with a world the
 // playbook can break and repair (provider faults, runtime kills, a slow runtime start, a
@@ -609,11 +609,12 @@ function worldServer(stack) {
           if (url.pathname === '/update/quit') { const ended = endAppProcesses(paths.install); return reply({ ended, left: appProcesses(paths.install) }); }
           if (url.pathname === '/update/uninstall') {
             const removed = await uninstallFrom(paths, appEnv());
+            if (removed.unsafe) return reply({ unsafe: removed.unsafe });
             return reply({ uninstalled: removed.removed, dataKept: existsSync(join(paths.managed, 'data', 'state', 'sessions')), left: existsSync(paths.managed) ? readdirSync(paths.managed) : [] });
           }
           if (url.pathname === '/update/restore') {
             // The throwaway installation removed and the registry entries put back as they were.
-            if (stack.update) await uninstallFrom(stack.update, appEnv());
+            if (stack.update) await removeInstallation(stack.update);
             restoreKeys(stack.keys);
             stack.update = null; stack.keys = null;
             return reply({ restored: true });
@@ -776,7 +777,7 @@ try {
     if (networkNow) { await networkNow.close(); networkNow = null; }
     if (stack.host) kill(stack.host.pid);
     if (stack.shell) kill(stack.shell.pid);
-    if (stack.update || stack.keys) { try { if (stack.update) await uninstallFrom(stack.update, process.env); restoreKeys(stack.keys); } catch (error) { report.runs.push({ error: `could not remove the test installation or put the registry entries back: ${error.message}` }); } }
+    if (stack.update || stack.keys) { try { if (stack.update) await removeInstallation(stack.update); restoreKeys(stack.keys); } catch (error) { report.runs.push({ error: `could not remove the test installation or put the registry entries back: ${error.message}` }); } }
     for (const app of stack.apps?.values() ?? []) endGroup(app.group);
     try { cpSync(join(stack.paths.home, 'logs'), join(out, `logs-${language}`), { recursive: true }); } catch { /* no logs */ }
     port += 1;
