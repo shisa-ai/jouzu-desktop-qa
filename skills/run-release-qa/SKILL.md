@@ -22,7 +22,8 @@ The runner judges each case by its own checks; you do not judge, edit or excuse 
   nothing.
 - Needs: Node.js 22 or later, git, network access to github.com, the Jouzu runtime download
   (the app installs its runtime on first run) and npm. On Linux, for the installed-app cases
-  (INST-002/003/004): `xvfb`, `dbus` and `webkit2gtk-driver`.
+  (INST-002/003/004): `xvfb`, `dbus` and `webkit2gtk-driver` (named
+  `webkitgtk-webdriver` from Ubuntu 26.04).
 - Inputs you must know: the **version under test** (`<version>`, e.g. `2.0.0-rc.1`, the
   product release tag without the `v`), the **baseline version** (the last release; it must
   have a folder in `release-checks/baselines/`), the **machine role** (one of

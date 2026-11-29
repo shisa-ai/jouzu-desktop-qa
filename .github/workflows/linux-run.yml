@@ -30,7 +30,7 @@ env:
 
 jobs:
   run:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: qa
     timeout-minutes: 600
     steps:
