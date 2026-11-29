@@ -282,15 +282,20 @@
   purpose: "When the plan's quota is used up the person is told so and what to do, not that the sign-in is invalid; nothing is lost."
   preconditions:
     world: shisa-stand-in
-    state: "Signed in to the Shisa.AI stand-in, which answers the next request as the gateway answers an exhausted quota."
+    state: "Signed in to the Shisa.AI stand-in, with the account's Shisa.AI model chosen. The stand-in answers the next request as the gateway (router v0.22.3) answers an exhausted quota: 402 insufficient_balance, then 429 free_allowance_exhausted, each with the nested error object."
   steps:
-    - do: "Send a message."
+    - do: "Send a message while the stand-in answers 402 insufficient_balance."
       expect: "The problem says the quota is used up and what to do; it does not say the sign-in is invalid; the message is kept."
+    - do: "Send a message while the stand-in answers 429 free_allowance_exhausted."
+      expect: "The same."
+    - do: "Open Settings > Model providers."
+      expect: "The app is still signed in."
   languages: [en, ja]
   automation:
-    status: gap
-    reason: "The gateway's answer for an exhausted quota is not decided (#43 open question: today it answers 401 invalid token), so a stand-in cannot answer as the real gateway does."
-  links: ["#43"]
+    status: automated
+    impl: { file: release-playbook.mjs, case: "PROV-008 An exhausted Shisa.AI quota says the quota is used up" }
+    note: "The gateway's codes are from #43 (router v0.22.3). Chat with a Shisa.AI catalog model goes to the fixed https://api.shisa.ai/v1, intercepted for this run only as in SIGN-002 (#11)."
+  links: ["#43", "#11"]
 
 - id: MCP-001
   title: Add an MCP server, reload it, and let it stop

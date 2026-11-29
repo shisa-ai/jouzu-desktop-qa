@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startFixtureServer } from './fixture-server.mjs';
 import { startNetworkSwitch } from './network-switch.mjs';
+import { testCertificates } from './test-ca.mjs';
 import { endGroup, quitApp, startApp } from './app-window.mjs';
 import { appProcesses, endAppProcesses, installedVersion, installInto, removeInstallation, accountFolders, restoreKeys, restorePending, saveKeys, startInstalled, uninstallFrom, uninstallerUnsafe, uninstallInWindow, updatePaths } from './update-world.mjs';
 
@@ -24,7 +25,13 @@ import { appProcesses, endAppProcesses, installedVersion, installInto, removeIns
 //                    (network-switch.mjs), blocked when the app starts: the internet is cut and
 //                    loopback stays direct. POST /network {blocked} opens or cuts it (INST-006).
 //   new-user-deep    as new-user, in a world folder the runner made deep on purpose (INST-007)
-//   shisa-stand-in   as empty, and JOUZU_SHISA_PLATFORM_URL points Shisa.AI sign-in at the fixture's stand-in
+//   shisa-stand-in   as empty, and JOUZU_SHISA_PLATFORM_URL points Shisa.AI sign-in at the fixture's stand-in.
+//                    The Shisa.AI gateway (https://api.shisa.ai, a fixed address: model catalog and chat)
+//                    is answered by the fixture's stand-in too: the world's network switch is the app's
+//                    proxy and intercepts that one host with a certificate of a CA made for this run
+//                    (test-ca.mjs). Only this world's processes trust it, through NODE_EXTRA_CA_CERTS in
+//                    their environment; it is never put in any certificate store of the machine or the
+//                    account, and it is deleted with the world (SIGN-002, PROV-008).
 // Three ways to run it:
 //   Installed app, as a person starts it (release acceptance, Windows):
 //     ABN_SHELL    the installed "Jouzu Desktop.exe"; it runs with its own LOCALAPPDATA, so
@@ -222,6 +229,8 @@ function cleanEnv(root, extra) {
     ...(shisaStandIn && fixturePortNow ? { JOUZU_SHISA_PLATFORM_URL: `http://127.0.0.1:${fixturePortNow}/shisa` } : {}),
     // new-user-offline: the world's network switch is the app's system proxy (INST-006).
     ...(networkNow ? networkNow.env : {}),
+    // shisa-stand-in: Node (the runtime) uses that proxy and trusts the world's CA as well as the machine's own.
+    ...(networkNow?.caFile ? { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: networkNow.caFile } : {}),
     ...extra,
   };
 }
@@ -469,7 +478,7 @@ function worldServer(stack) {
           if (!networkNow) throw new Error('this world has no network switch (ABN_WORLD=new-user-offline)');
           return reply(request.method === 'POST' && input.blocked !== undefined ? networkNow.set(input.blocked) : networkNow.state());
         }
-        if (url.pathname === '/state') return reply({ world: offlineWorld ? 'new-user-offline' : deepWorld ? 'new-user-deep' : newUser ? 'new-user' : shisaStandIn ? 'shisa-stand-in' : 'user', proxy: Boolean(process.env.HTTPS_PROXY || process.env.https_proxy), host: hostPid, runtimes: runtimes(hostPid).map(row => row.pid), handles: handleCount(hostPid), home: stack.paths.home, workspace: stack.paths.workspace, shell: Boolean(stack.shell), app: process.env.ABN_APP ? process.platform : null });
+        if (url.pathname === '/state') return reply({ world: offlineWorld ? 'new-user-offline' : deepWorld ? 'new-user-deep' : newUser ? 'new-user' : shisaStandIn ? 'shisa-stand-in' : 'user', intercepted: networkNow?.state().intercepted ?? null, proxy: Boolean(process.env.HTTPS_PROXY || process.env.https_proxy), host: hostPid, runtimes: runtimes(hostPid).map(row => row.pid), handles: handleCount(hostPid), home: stack.paths.home, workspace: stack.paths.workspace, shell: Boolean(stack.shell), app: process.env.ABN_APP ? process.platform : null });
         if (url.pathname === '/host/restart') {
           // The app ends and starts again on the same home (#162). Only when the exam started
           // the host itself; the installed app's own window is not restarted here.
@@ -819,6 +828,15 @@ try {
       stack.uninstall = null; stack.update = null; stack.keys = null;
     };
     if (offlineWorld) networkNow = await startNetworkSwitch({ blocked: true });
+    if (shisaStandIn) {
+      const certificates = testCertificates(['api.shisa.ai']);
+      // The machine's own extra CAs (a corporate proxy's) stay trusted: the world's file holds both.
+      const machine = process.env.NODE_EXTRA_CA_CERTS && existsSync(process.env.NODE_EXTRA_CA_CERTS) ? `${readFileSync(process.env.NODE_EXTRA_CA_CERTS, 'utf8').trim()}\n` : '';
+      const caFile = join(stack.paths.root, 'qa-ca.pem');
+      writeFileSync(caFile, `${machine}${certificates.caCert}`);
+      networkNow = await startNetworkSwitch({ intercept: { hosts: ['api.shisa.ai'], key: certificates.key, cert: certificates.cert, to: `http://127.0.0.1:${fixture.port}/shisa-api` } });
+      networkNow.caFile = caFile;
+    }
     let browser = null;
     if (updateWorld) {
       // Nothing runs yet: the case installs the earlier version itself (/update/prepare).

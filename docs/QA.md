@@ -163,6 +163,12 @@ holds only fixture data. Small files only; the world itself is deleted.
 - Sign-in, plans and update feeds come from local stand-in servers started by
   the harness. The app must let a test point it at them through an
   environment variable or setting; a missing switch is a product issue.
+  Until it has one, a fixed HTTPS address that only the Node runtime calls
+  may be answered by the world's network switch, with a certificate of a CA
+  made for that run and trusted only through the world's own environment
+  (`NODE_EXTRA_CA_CERTS`). No CA is ever added to a certificate store of the
+  machine or the account; a fixed address the native app calls (it trusts
+  only those stores) cannot be stood in for, and its case says so.
 - Checks that must use a real provider use dedicated QA accounts only. Never
   the product owner's accounts, never release keys, never interactive
   sign-in. The harness writes the credentials into the throwaway home.
