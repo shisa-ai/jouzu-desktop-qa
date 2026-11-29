@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, mkdtempSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { ciRun, platformName, readResults, roleOf, roleProblems, roleWorlds, slug } from './common.mjs';
+import { platformName, readResults, roleOf, roleProblems, roleWorlds, slug } from './common.mjs';
 import { ALL_LANGUAGES, listPlaybook, loadCatalog, matchCode, selected } from './catalog.mjs';
 
 // The neutral suite runner. It runs the cases the plan selects from the case catalog
@@ -120,7 +120,7 @@ const notCovered = chosen.filter(entry => entry.platforms.includes(platform) && 
 const declaredSkip = (item) => (plan.declaredSkips ?? []).find(skip => (skip.case === item.id || skip.case === item.name) && (!skip.platforms || skip.platforms.includes(platform)));
 
 writeFileSync(join(out, 'run.json'), `${JSON.stringify({
-  plan: planFile ? relative(resolve(import.meta.dirname, '..', '..'), planFile).split('\\').join('/') : null, version, baseline: baselineVersion, baselines: args.baselines ? resolve(args.baselines) : null, role, platform, languages, ci: ciRun(),
+  plan: planFile ? relative(resolve(import.meta.dirname, '..', '..'), planFile).split('\\').join('/') : null, version, baseline: baselineVersion, baselines: args.baselines ? resolve(args.baselines) : null, role, platform, languages,
   // Only the last part of each path: run.json is published with the evidence (#24), a person's folders never are.
   app: Object.fromEntries(['ABN_HOST', 'ABN_DIST', 'ABN_RUNTIME_APP', 'ABN_UNIX_LAYOUT', 'ABN_INSTALL', 'ABN_SHELL', 'ABN_APP', 'ABN_EXTENSIONS'].filter(name => process.env[name]).map(name => [name, String(process.env[name]).split(/[\\/]/).filter(Boolean).pop() ?? ''])),
   harness: harnessCommit(), ownInstallation: existsSync(ownJouzu()), select: plan.select ?? 'all', cases: queue.length, notCovered, startedAt: new Date().toISOString(),

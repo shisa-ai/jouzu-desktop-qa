@@ -32,11 +32,13 @@ or the specification disagree, the rules and the specification win.
   checks them on every pull request and every push to main, and must pass.
 - No account, password, key or token is ever in this repository. Whoever runs
   QA sets them locally as environment variables (`QA_BOT_TOKEN`,
-  `JOUZU_QA_SHISA_KEY`, `JOUZU_QA_SHISA_FREE_KEY`, `JOUZU_QA_CHATGPT_AUTH`);
-  CI reads them from the `qa` environment's secrets.
+  `JOUZU_QA_SHISA_KEY`, `JOUZU_QA_SHISA_FREE_KEY`, `JOUZU_QA_CHATGPT_AUTH`).
 - Nothing depends on a particular computer, person or session. A machine role
   (`harness/run/common.mjs`, `ROLE_REQUIREMENTS`) is a list of requirements,
-  and any machine that meets them, or its CI workflow, can run it.
+  and any test machine that meets them can run it.
+- QA runs never run in GitHub CI. The only workflow is `checks`, which checks
+  this repository's own scripts on each pull request. Never add a workflow that
+  runs cases.
 - A security problem found while testing is never written here, in an issue or
   in a commit: tell the maintainers privately.
 - Work on a branch and open a pull request. Only QA and the maintainers merge;

@@ -47,8 +47,9 @@ language is in scope.
    the harness is fixed; the case is never dropped and a machine is never
    refused.
 9. **Runs anywhere.** Any agent or person can run QA from a fresh clone of the
-   QA repository, on any machine that meets a machine role, or in CI. Nothing
-   depends on a particular computer, person or session (section 6.1).
+   QA repository, on any machine that meets a machine role. QA never runs in
+   GitHub CI. Nothing depends on a particular computer, person or session
+   (section 6.1).
 
 ## 3. Test layers
 
@@ -137,7 +138,7 @@ holds only fixture data. Small files only; the world itself is deleted.
   or crash alike. The runner checks disk space before each case.
 - A case stops only processes it started. It never presses update, install,
   sign-out, remove or delete outside its own world.
-- Install and update cases run on a clean machine or a fresh CI VM, never on a
+- Install and update cases run on a clean machine, never on a
   machine with a person's installation.
 - A case's result never depends on the order cases run in.
 
@@ -163,8 +164,7 @@ holds only fixture data. Small files only; the world itself is deleted.
   token or any personal information. Whoever runs QA configures credentials
   locally: environment variables or an untracked local config file. The
   repository documents them only by placeholder names (for example
-  `JOUZU_QA_SHISA_KEY`); CI reads them from repository or environment
-  secrets. A case whose credential is not configured records ERROR.
+  `JOUZU_QA_SHISA_KEY`). A case whose credential is not configured records ERROR.
 - Every run is as a normal user. The runner refuses an administrator or root.
 - This repository is public: fixture data only, `tools/scan-public.mjs` before
   every commit, machine roles instead of machine names, and security problems
@@ -178,12 +178,12 @@ holds only fixture data. Small files only; the world itself is deleted.
   account with no Jouzu Desktop of its own, tools, network access and the
   secrets it needs. A role never names or means a particular computer.
 - Everything a run needs comes from the QA repository, the published
-  packages, or a named secret in the QA secret store. Nothing comes from a
+  packages, or a credential set locally under its placeholder name. Nothing comes from a
   particular computer's files, paths, installed apps, sign-ins, or an agent
   session's memory.
-- Every role has a CI job that can run it. A role a CI runner cannot provide
-  states why, and any machine that meets its requirements can run it from the
-  same instructions.
+- Any machine that meets a role's requirements can run it from the same
+  instructions. QA never runs in GitHub CI: the QA repository's only
+  workflow checks its own scripts.
 - A step that works only on one machine, only for one person, or only from
   one session is a harness defect, filed in the QA repository.
 
@@ -295,7 +295,7 @@ release candidate. Between rounds, development works on its own.
      one;
    - every case in the plan is `automated`, or is listed as not covered;
    - a smoke send gets a reply on every machine role.
-5. **Execution**: the runner on every machine role and in CI, unattended,
+5. **Execution**: the runner on every machine role, unattended,
    every case to the end, re-runs last.
 6. **Suspension**: the run stops only when the package under test is replaced
    or the smoke check fails on that machine role; it then starts again from
