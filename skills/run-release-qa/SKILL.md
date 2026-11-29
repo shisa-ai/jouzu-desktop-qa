@@ -12,10 +12,10 @@ The runner judges each case by its own checks; you do not judge, edit or excuse 
 ## 0. Before you start
 
 - Read `AGENTS.md` (rules) and `docs/QA.md` (what a run must satisfy).
-- Use a test machine or a CI runner, logged in as a **normal user**. The runner refuses root
+- Use a test machine, logged in as a **normal user**. The runner refuses root
   and administrators (exit 2). On Linux, installing packages may need `sudo`; the run itself
   must not.
-- Use an account with no Jouzu Desktop of its own (a clean CI account or test user). The
+- Use an account with no Jouzu Desktop of its own (a clean test user). The
   harness never reads or changes the account's Jouzu Desktop folder, and `run.json` records
   whether one exists. Install and update cases (worlds `installed-app`, `installed-package`)
   run only on a clean account; on one with its own Jouzu Desktop they record ERROR and touch
@@ -34,8 +34,7 @@ The runner judges each case by its own checks; you do not judge, edit or excuse 
 - Credentials (the QA bot's token, the QA accounts' keys) are set on this machine as
   environment variables (`README.md`, "Credentials"). None is in this repository; never write
   one into a file here.
-- In CI the same run is one workflow per role: `linux-run.yml`, `windows-run.yml` (role
-  `windows-clean` or `windows-upgrade`) and `macos-run.yml`.
+- QA never runs in GitHub CI. Run it on a test machine only.
 - Never write a machine name, user name, personal path, key or token into this repository,
   an issue or a commit. The repository is public.
 
@@ -100,7 +99,7 @@ For the UPD cases also set `ABN_UPDATE_FROM_RELEASE` (the last release's setup .
 `ABN_UPDATE_TO=<version>`; each UPD case installs into a throwaway folder of its own and
 removes it again.
 
-macOS (`macos-clean`), as `.github/workflows/macos-run.yml` does it:
+macOS (`macos-clean`):
 
 ```
 gh release download "v$V" -R shisa-ai/jouzu-desktop -p "*_aarch64.dmg" -p SHA256SUMS.txt -D ../pkg
@@ -202,8 +201,7 @@ causes: after the round, development takes the issues into its own process
 
 ## 6. Publish and clean up
 
-- Keep the run folder with the round's results: in CI, as a workflow artifact (see
-  `.github/workflows/linux-run.yml`, `windows-run.yml` and `macos-run.yml`). It must not go into this repository. `<out>/seed` is
+- Keep the run folder with the round's results, outside this repository. It must not go into this repository. `<out>/seed` is
   large and can be left out; `<out>/registry-backup` (Windows update cases) is never published.
 - The worlds are deleted by the runner. If a run was killed, delete `<out>/cases/*/*/tmp`
   (on Windows, the folders named in each case's `world.txt`). On Windows, if an update case

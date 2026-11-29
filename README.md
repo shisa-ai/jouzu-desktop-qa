@@ -65,7 +65,7 @@ scenarios that use them live here.
 | `atlas/versions/<version>/index.json` | Each state of that version: id, language, device, theme, image, words. |
 | `skills/*/SKILL.md` | Step-by-step procedures for any agent or person: run release QA, add a case, promote a baseline. |
 | `tools/promote-baseline.mjs` | Writes `release-checks/baselines/<version>/` from a released package's run folder. |
-| `.github/workflows/` | `checks.yml` (every PR: public scan, catalog check, self-test) and `linux-run.yml` (a release run on a hosted Linux runner, evidence as an artifact). |
+| `.github/workflows/checks.yml` | Every PR: public scan, catalog check, self-test of the scripts. It runs no cases. |
 | `tools/scan-public.mjs` | Checks files about to be committed for keys, tokens, personal folders and private names. |
 
 ## Run the cases against a version
@@ -84,24 +84,24 @@ Nothing in the harness names a version: the version under test, the baseline and
 app (the variables at the top of `abnormal-exam.mjs`) are inputs. `--role` is the kind
 of machine; a machine's own name is never recorded or posted. A role is a list of
 requirements (`harness/run/common.mjs`, `ROLE_REQUIREMENTS`), never a particular computer:
-any machine that meets them can run it, from a fresh clone, and every role has a CI
-workflow (docs/QA.md 6.1). The runner checks the platform and inputs before anything runs
+any machine that meets them can run it, from a fresh clone (docs/QA.md 6.1). QA never
+runs in GitHub CI. The runner checks the platform and inputs before anything runs
 and stops with exit code 2 when the machine does not meet the role.
 
-| Role | Platform | Account | Inputs | Runs | CI |
-|---|---|---|---|---|---|
-| `windows-clean` | Windows | normal user, no Jouzu Desktop of its own | the package under test | every Windows case (UPD cases need the earlier installers, else ERROR) | `windows-run.yml`, role `windows-clean` |
-| `windows-upgrade` | Windows | normal user, no Jouzu Desktop of its own | the package under test, `ABN_UPDATE_FROM_RELEASE`, `ABN_UPDATE_FROM_RC`, `ABN_UPDATE_TO` | only the update cases (world `installed-app`) | `windows-run.yml`, role `windows-upgrade` |
-| `linux-clean` | Linux | normal user (not root), no Jouzu Desktop of its own; `xvfb`, `dbus`, `webkit2gtk-driver` | the package under test | every Linux case | `linux-run.yml` |
-| `macos-clean` | macOS (Apple silicon) | normal user (not root), no Jouzu Desktop of its own | the package under test | every macOS case | `macos-run.yml` |
+| Role | Platform | Account | Inputs | Runs |
+|---|---|---|---|---|
+| `windows-clean` | Windows | normal user, no Jouzu Desktop of its own | the package under test | every Windows case (UPD cases need the earlier installers, else ERROR) |
+| `windows-upgrade` | Windows | normal user, no Jouzu Desktop of its own | the package under test, `ABN_UPDATE_FROM_RELEASE`, `ABN_UPDATE_FROM_RC`, `ABN_UPDATE_TO` | only the update cases (world `installed-app`) |
+| `linux-clean` | Linux | normal user (not root), no Jouzu Desktop of its own; `xvfb`, `dbus`, `webkit2gtk-driver` | the package under test | every Linux case |
+| `macos-clean` | macOS (Apple silicon) | normal user (not root), no Jouzu Desktop of its own | the package under test | every macOS case |
 
 A test round's plan is
 `release-checks/<version>/plan.json` in this repository (docs/QA.md 9.2, step 3): its choices
 (selected cases, time limits, re-runs, declared skips, acceptance items)
 and the QA commit it runs. The runner reads it when `--plan` is not given; without one
 every automated case runs with the defaults. The plan is data of one version; the harness
-code names no version. Run output (results, evidence) is never committed: it is published
-as a CI artifact.
+code names no version. Run output (results, evidence) is never committed: it is kept with
+the round's results, outside this repository.
 
 For an installed package (`ABN_SHELL`, `ABN_INSTALL`, `ABN_APP`) the runner first
 installs the package under test once, as a person's first run does, into `<out>/seed`,
@@ -136,7 +136,7 @@ links, gets a comment (a closed one is never reopened by the filer: it is listed
 is opened, naming any issue of the same case that describes another failure. Filing the same run twice adds
 nothing. ERROR results are harness gaps: each is filed the same way in this
 repository with the label `qa-harness` (`plan.qaRepo`), never in the product's.
-Each issue and comment links the CI run and its artifact (the run folder) and shows the
+Each issue and comment names the run and shows the
 failing checks and the last lines of each failing case's host log. In those lines the run's
 own folders are written `<run>`, `<home>` and `<temp>`, and a line that still holds a key, a
 token, a personal folder, an e-mail address or a private word is withheld
@@ -161,7 +161,6 @@ export JOUZU_QA_SHISA_FREE_KEY=<free QA account's key>     # IMG-002
 export JOUZU_QA_CHATGPT_AUTH='<ChatGPT QA account entry, JSON>'   # IMG-001
 ```
 
-In CI they are secrets of the `qa` environment, with the same names.
 `--no-issues` turns it off. To file a run recorded elsewhere:
 `node harness/run/file-issues.mjs --out <folder with results.jsonl and run.json>`.
 

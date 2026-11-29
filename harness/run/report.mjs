@@ -67,7 +67,6 @@ const acceptanceRows = planned.map(item => {
 
 const lines = [];
 lines.push(`# ${version}: ${run.role ?? run.machine ?? ''} (${platform ?? ''})`, '');
-if (run.ci) lines.push(`- CI run: ${run.ci.url}`);
 lines.push(`- Plan: ${plan.planId ?? run.plan ?? 'defaults'}`);
 lines.push(`- App: ${Object.entries(run.app ?? {}).map(([k, v]) => `${k}=${v}`).join(', ')}`);
 lines.push(`- Harness commit: ${run.harness ?? 'unknown'}`);

@@ -6,8 +6,7 @@ export const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').repla
 /**
  * The machine roles a run may name (#25): the requirements a machine meets, never which machine
  * it is. A role is posted on GitHub with the results, so a machine's own name never is. Any
- * machine that meets a role's requirements may run it, and every role has a CI workflow
- * (docs/QA.md 6.1). `needs` are the inputs the runner checks before anything runs.
+ * machine that meets a role's requirements may run it (docs/QA.md 6.1). `needs` are the inputs the runner checks before anything runs.
  */
 export const ROLE_REQUIREMENTS = {
   'windows-clean': {
@@ -15,28 +14,24 @@ export const ROLE_REQUIREMENTS = {
     account: 'a normal user (not an administrator) with no Jouzu Desktop of its own',
     needs: [],
     runs: 'every Windows case; the UPD cases also need the earlier installers (ABN_UPDATE_FROM_RELEASE, ABN_UPDATE_FROM_RC), else they record ERROR',
-    ci: '.github/workflows/windows-run.yml (role: windows-clean)',
   },
   'windows-upgrade': {
     platform: 'windows',
     account: 'a normal user (not an administrator) with no Jouzu Desktop of its own',
     needs: ['ABN_UPDATE_FROM_RELEASE', 'ABN_UPDATE_FROM_RC', 'ABN_UPDATE_TO'],
     runs: 'only the update cases (world installed-app): each installs the earlier version into a throwaway folder and updates it in the app',
-    ci: '.github/workflows/windows-run.yml (role: windows-upgrade)',
   },
   'linux-clean': {
     platform: 'linux',
     account: 'a normal user (not root) with no Jouzu Desktop of its own; xvfb, dbus and webkit2gtk-driver installed',
     needs: [],
     runs: 'every Linux case',
-    ci: '.github/workflows/linux-run.yml',
   },
   'macos-clean': {
     platform: 'macos',
     account: 'a normal user (not root) with no Jouzu Desktop of its own',
     needs: [],
     runs: 'every macOS case',
-    ci: '.github/workflows/macos-run.yml',
   },
 };
 export const ROLES = Object.keys(ROLE_REQUIREMENTS);
@@ -76,12 +71,6 @@ export function guessSeverity(entry) {
 }
 /** The most severe of several guesses (S1 is the most severe). */
 export const mostSevere = levels => levels.filter(Boolean).sort()[0] ?? 'S3';
-
-/** The CI run this happens in, when it does: a link people can open (evidence, #24). */
-export function ciRun() {
-  const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: id, GITHUB_RUN_ATTEMPT: attempt } = process.env;
-  return server && repo && id ? { id: `${id}${attempt && attempt !== '1' ? `.${attempt}` : ''}`, url: `${server}/${repo}/actions/runs/${id}` } : null;
-}
 
 export function platformName() {
   return process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux';

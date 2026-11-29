@@ -17,7 +17,7 @@
 //   - an open issue gets a comment with this run's results; a closed one gets the comment and is
 //     listed as needing a decision, never reopened here (its fix may not be in the build under
 //     test, or the case's expectation may be out of date); a new one is opened with the label bug.
-//   - each comment carries "QA run: <version> <role> <CI run or start time>", so filing the same
+//   - each comment carries "QA run: <version> <role> <start time>", so filing the same
 //     run again changes nothing. The role names the kind of machine, never the machine (#25).
 // Severity: a new product issue gets QA's first guess as its severity label (docs/QA.md 8.3,
 // common.mjs guessSeverity). Development may change it during root-cause analysis, with the
@@ -64,7 +64,7 @@ const issue = async (repo, number) => api('GET', `/repos/${repo}/issues/${number
 // ---- The run's findings ----
 const results = readResults(out).filter(row => row.phase);
 const meta = existsSync(join(out, 'run.json')) ? JSON.parse(readFileSync(join(out, 'run.json'), 'utf8')) : {};
-const runMark = `QA run: ${meta.version ?? '?'} ${meta.role ?? meta.machine ?? '?'} ${meta.ci ? `CI ${meta.ci.id}` : meta.startedAt ?? ''}`.trim();
+const runMark = `QA run: ${meta.version ?? '?'} ${meta.role ?? meta.machine ?? '?'} ${meta.startedAt ?? ''}`.trim();
 const catalog = new Map(loadCatalog().map(entry => [entry.id, entry]));
 const firsts = results.filter(row => row.phase === 'first');
 const reruns = (row) => results.filter(other => other.phase === 'rerun' && other.case === row.case && other.language === row.language);
@@ -136,7 +136,7 @@ const logTails = group => group.rows.map(hostLogTail).filter(Boolean).join('\n\n
 const evidence = group => {
   const folders = [...new Set(group.rows.map(row => row.evidence))].join(', ');
   const tails = logTails(group);
-  return (tails ? `${tails}\n\n` : '') + (meta.ci ? `Evidence: [the CI run](${meta.ci.url}); its artifact holds results.jsonl and the case folders (${folders}).` : `Evidence: the run's results.jsonl and case folders (${folders}), kept with the QA run.`);
+  return (tails ? `${tails}\n\n` : '') + `Evidence: the run's results.jsonl and case folders (${folders}), kept with the QA run.`;
 };
 const severityLine = group => { const level = mostSevere(group.ids.map(id => guessSeverity(catalog.get(id)))); return `Severity: ${level} (\`${SEVERITY_LABELS[level]}\`), QA's first guess from the case (docs/QA.md 8.3). Development may change it during root-cause analysis, with the product owner.`; };
 const newBody = group => `## What happens\n\n${resultsOf(group)}\n\n${severityLine(group)}\n\n## Steps and expected result\n\n${stepsOf(group)}\n\n${evidence(group)}\nThe cases are described in the [case catalog](${CATALOG_URL}).\n\n---\n${caseLines(group)}\n${runMark}\n`;
