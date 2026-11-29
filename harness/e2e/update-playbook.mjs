@@ -12,8 +12,9 @@ import { join } from "node:path";
  * The feed is the product's live one (the app has no switch for its feed address, so no stand-in
  * can serve it, #28). Before the app is asked, the case reads that feed itself: when the feed
  * cannot be reached (network failure, HTTP 429 or 5xx) the case gives no verdict (ERROR), so an
- * outage is never reported as a product FAIL. A feed that answers but lists another version is
- * left for the app's check to judge.
+ * outage is never reported as a product FAIL. A feed that answers but does not list the version
+ * under test (it is not published there yet, or the feed already moved on) gives no verdict either:
+ * the app can only offer what the feed lists, so that is the release's state, not the app's (#28).
  *
  * Unlike the other playbooks it does not attach to a window when it starts: the window it drives
  * is closed by the update and a new one opens, so each case attaches (again) itself.
@@ -115,8 +116,8 @@ async function modelNames() {
 
 /** The product's live feed of a channel, as the app reads it (update_channel.rs: tag desktop-update, or desktop-update-qa for QA). */
 const feedUrl = channel => `https://github.com/${process.env.PRODUCT_REPO ?? "shisa-ai/jouzu-desktop"}/releases/download/${channel === "qa" ? "desktop-update-qa" : "desktop-update"}/latest.json`;
-/** Read the live feed first: unreachable means no verdict about the app (#28). Answers whether to go on. */
-async function feedReachable(c, channel) {
+/** Read the live feed first: unreachable, or not listing `expect`, means no verdict about the app (#28). Answers whether to go on. */
+async function feedReachable(c, channel, expect) {
   const url = feedUrl(channel);
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
@@ -124,6 +125,10 @@ async function feedReachable(c, channel) {
       if (response.ok) {
         const feed = await response.json().catch(() => null);
         c.note(`${channel} feed lists ${feed?.version ?? "no version"} (${url})`);
+        if (expect && feed?.version && String(feed.version).replace(/^v/, "") !== String(expect).replace(/^v/, "")) {
+          c.noVerdict(`the ${channel} feed lists ${feed.version}, not the version under test ${expect}, so the app's update to it cannot be judged (${url})`);
+          return false;
+        }
         return true;
       }
       if (response.status !== 429 && response.status < 500) { c.note(`${channel} feed answered HTTP ${response.status} (${url})`); return true; }
@@ -140,7 +145,7 @@ async function feedReachable(c, channel) {
  * expect: the version the offer must name. Answers what happened; the window closes when it works.
  */
 async function updateInApp(c, channel, expect) {
-  if (!await feedReachable(c, channel)) return false;
+  if (!await feedReachable(c, channel, expect)) return false;
   const dialog = await openSystem();
   const picker = dialog.getByRole("combobox", { name: W.channel }).first();
   if (!await picker.count()) { c.fail("Settings > System has no update channel choice"); return false; }
@@ -267,6 +272,48 @@ add("UPD-003 The install folder after an update is clean", "After an update Sett
   if (!removed.uninstalled) c.fail("the silent uninstall did not remove the app");
   if (!removed.dataKept) c.fail(`the silent uninstall removed the data folder (left: ${removed.left.join(", ")})`);
 }, { scenario: "U2" });
+
+add("INST-005 Uninstall keeping or deleting data does what was chosen", "The uninstaller names the real data location; keeping data keeps it, deleting data removes only it.", async c => {
+  // The product's uninstaller acts on the account's real Local AppData and AppData, so the exam runs it only
+  // where no Jouzu Desktop folder is there, and removes everything the case made there afterwards.
+  const named = (seen, when) => {
+    // Every folder the window names for the app's data must be the one where the data is.
+    const texts = [...(seen.windowTexts ?? []), seen.checkbox ?? "", seen.confirmation ?? ""];
+    for (const path of texts.join("\n").match(/(?:<[A-Za-z ]+>|[A-Za-z]:)\\[^\s"'()（）]*JouzuDesktop\\data\b/g) ?? []) {
+      if (!path.startsWith("<Local AppData>\\Shisa.ai\\JouzuDesktop\\data")) c.fail(`${when}, the uninstaller names ${path} for the data; the data is in <Local AppData>\\Shisa.ai\\JouzuDesktop\\data (#102)`);
+    }
+  };
+  const prepare = async when => {
+    const made = await control("/uninstall/prepare", { port });
+    if (made.error) { c.fail(`${when}: the test installation could not be made: ${made.error}`); return null; }
+    if (made.unsafe) { c.noVerdict(`not run: ${made.unsafe}`); return null; }
+    if (!made.startedData) c.note(`${when}: the app made no data folder within 90 s; the case made it`);
+    return made;
+  };
+  try {
+    if (!await prepare("first install")) return;
+    const keep = await control("/uninstall/run", { deleteData: false });
+    if (keep.error) { c.fail(`uninstalling and keeping data: ${keep.error}`); return; }
+    if (keep.seen?.error) { c.fail(`uninstalling and keeping data: ${keep.seen.error}`); return; }
+    c.note(`check box: "${keep.seen.checkbox}"`);
+    named(keep.seen, "keeping data");
+    if (!keep.appRemoved) c.fail("after uninstalling and keeping data, the app is still in its folder");
+    if (!keep.markerThere) c.fail(`choosing to keep data, the data in ${keep.dataShown} was removed`);
+
+    if (!await prepare("second install")) return;
+    const removed = await control("/uninstall/run", { deleteData: true });
+    if (removed.error) { c.fail(`uninstalling and deleting data: ${removed.error}`); return; }
+    if (removed.seen?.error) { c.fail(`uninstalling and deleting data: ${removed.seen.error}`); return; }
+    named(removed.seen, "deleting data");
+    if (!removed.seen.confirmation) c.fail("choosing to delete data, no confirmation said what is deleted");
+    else if (!removed.seen.confirmation.includes(removed.dataShown)) c.fail(`the confirmation does not name the data location ${removed.dataShown}: "${removed.seen.confirmation.replace(/\s+/g, " ").slice(0, 300)}"`);
+    if (!removed.appRemoved) c.fail("after uninstalling and deleting data, the app is still in its folder");
+    if (removed.dataThere) c.fail(`choosing to delete data, ${removed.dataShown} is still there`);
+    if (!removed.workspaceThere) c.fail("deleting app data also removed the person's project folder");
+  } finally {
+    await control("/uninstall/cleanup").catch(() => {});
+  }
+}, { scenario: "U1" });
 
 add("UPD-005 Switching the update channel release, QA, release keeps data", "Moving from the release channel to the QA channel and back (installing the older stable build) keeps every session and setting in both directions.", async c => {
   const before = await usedEarlier(c, "release");

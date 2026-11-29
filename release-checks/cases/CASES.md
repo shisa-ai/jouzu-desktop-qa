@@ -2,7 +2,7 @@
 
 Generated from release-checks/cases/*.yaml by `node harness/run/catalog.mjs --table`. Edit the YAML, not this file.
 
-90 cases: 84 automated, 1 planned, 2 gap, 3 deferred.
+90 cases: 87 automated, 0 planned, 0 gap, 3 deferred.
 
 ## smoke (5)
 
@@ -39,7 +39,7 @@ Generated from release-checks/cases/*.yaml by `node harness/run/catalog.mjs --ta
 | UPD-003 | The install folder after an update is clean | U2 | medium | windows | en | automated (update-playbook.mjs) |
 | UPD-004 | The app ends for an update while a reply runs | U2 | high | all | en, ja | automated (release-playbook.mjs) |
 | UPD-005 | Switching the update channel release → QA → release keeps data | U3 | medium | windows | en | automated (update-playbook.mjs) |
-| INST-005 | Uninstall keeping or deleting data does what was chosen | U1 | medium | windows | en | planned |
+| INST-005 | Uninstall keeping or deleting data does what was chosen | U1 | medium | windows | en | automated (update-playbook.mjs) |
 | INST-006 | The first run's download fails with no network, and Retry works | U1 | high | all | en, ja | automated (release-playbook.mjs) |
 | INST-007 | A new user's first run in a deep folder | U1 | medium | windows | en | automated (release-playbook.mjs) |
 | MCP-001 | Add an MCP server, reload it, and let it stop | U8 | medium | all | en, ja | automated (release-playbook.mjs) |
@@ -53,7 +53,7 @@ Generated from release-checks/cases/*.yaml by `node harness/run/catalog.mjs --ta
 | SESS-007 | Reloading the window ten times and quitting leaves nothing behind | U4 | medium | all | en, ja | automated (release-playbook.mjs) |
 | SET-004 | Changing the language in Settings changes the whole app | U8 | high | all | en, ja | automated (release-playbook.mjs) |
 | SIGN-001 | Sign in to Shisa.AI and sign out | U5 | high | all | en, ja | automated (release-playbook.mjs) |
-| SIGN-002 | The model list follows sign-in and sign-out without a restart | U5 | high | all | all | gap: The runtime always fetches the Shisa.AI model list from the fixed api.shisa.ai address and does not use the model-list address the sign-in returns, so a stand-in cannot serve it, and a real account needs a person to approve the sign-in in a browser. |
+| SIGN-002 | The model list follows sign-in and sign-out without a restart | U5 | high | all | en, ja | automated (release-playbook.mjs) |
 | IMG-001 | The image tool with a paid account and with ChatGPT | U10 | high | all | en, ja | automated (release-playbook.mjs) |
 | IMG-002 | The image tool with a free Shisa.AI account | U10 | medium | all | en, ja | automated (release-playbook.mjs) |
 
@@ -104,7 +104,7 @@ Generated from release-checks/cases/*.yaml by `node harness/run/catalog.mjs --ta
 | RT-004 | Runtime slow to start, a new session is sendable at once | U7 | high | all | en | automated (abnormal-playbook.mjs) |
 | RT-005 | Computer asleep for 30 s during a reply | U7 | medium | all | en | automated (abnormal-playbook.mjs) |
 | RT-007 | Several sessions start their runtimes at the same time | U7 | high | all | en, ja | automated (release-playbook.mjs) |
-| PROV-008 | An exhausted Shisa.AI quota says the quota is used up | U6 | high | all | en, ja | gap: The gateway's answer for an exhausted quota is not decided (#43 open question: today it answers 401 invalid token), so a stand-in cannot answer as the real gateway does. |
+| PROV-008 | An exhausted Shisa.AI quota says the quota is used up | U6 | high | all | en, ja | automated (release-playbook.mjs) |
 | SESS-009 | Old and damaged saved sessions | U9 | medium | all | en, ja | automated (abnormal-playbook.mjs) |
 | SET-001 | Rapid settings changes | U8 | medium | all | en | automated (abnormal-playbook.mjs) |
 | SET-002 | Settings file cannot be written | U8 | high | all | en, ja | automated (abnormal-playbook.mjs) |
@@ -689,11 +689,13 @@ Before: Four saved sessions, the app restarted.
 
 When the plan's quota is used up the person is told so and what to do, not that the sign-in is invalid; nothing is lost.
 
-Before: Signed in to the Shisa.AI stand-in, which answers the next request as the gateway answers an exhausted quota.
+Before: Signed in to the Shisa.AI stand-in, with the account's Shisa.AI model chosen. The stand-in answers the next request as the gateway (router v0.22.3) answers an exhausted quota: 402 insufficient_balance, then 429 free_allowance_exhausted, each with the nested error object.
 
 | # | Do | Expect |
 |---|---|---|
-| 1 | Send a message. | The problem says the quota is used up and what to do; it does not say the sign-in is invalid; the message is kept. |
+| 1 | Send a message while the stand-in answers 402 insufficient_balance. | The problem says the quota is used up and what to do; it does not say the sign-in is invalid; the message is kept. |
+| 2 | Send a message while the stand-in answers 429 free_allowance_exhausted. | The same. |
+| 3 | Open Settings > Model providers. | The app is still signed in. |
 
 ### MCP-001 Add an MCP server, reload it, and let it stop
 
@@ -1036,12 +1038,15 @@ Before: Shisa.AI sign-in goes to a local stand-in through the runtime's address 
 
 ### SIGN-002 The model list follows sign-in and sign-out without a restart
 
-After sign-in the New session model list has the account's models without a restart; after sign-out they are gone.
+After sign-in the New session model list has the account's models without a restart; after sign-out they are gone; another account lists its own models, not the first one's.
+
+Before: Shisa.AI sign-in and the Shisa.AI gateway (api.shisa.ai) both go to the fixture's stand-in. Each sign-in is a new stand-in account with its own model (account 1 "QA Shisa Alpha", account 2 "QA Shisa Beta").
 
 | # | Do | Expect |
 |---|---|---|
-| 1 | Note the model list; sign in. | The account's models are listed, without a restart. |
-| 2 | Sign out. | Those models are gone. |
+| 1 | Note the model list; sign in. | Within 30 s, without a restart, the account's model is listed; the model list was asked for with that account's key, through api.shisa.ai. |
+| 2 | Sign out. | Within 30 s those models are gone. |
+| 3 | Sign in again (another account). | That account's model is listed and the first account's is not; no problem is shown. |
 
 ### IMG-001 The image tool with a paid account and with ChatGPT
 

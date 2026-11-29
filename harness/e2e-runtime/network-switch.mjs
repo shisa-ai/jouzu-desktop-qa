@@ -4,8 +4,14 @@
 // it passes every connection on (through this machine's own proxy when it has one); blocked, it
 // refuses each one as a network that is down does. It counts both, so a case can tell that the
 // app's downloads really went through it (INST-006).
+//
+// intercept (#17, #11): HTTPS to the hosts named is answered by the switch itself, with a certificate of
+// the world's own CA (test-ca.mjs), and passed as plain HTTP to a stand-in in the fixture server. Only
+// that world's runtime trusts the CA (NODE_EXTRA_CA_CERTS; Node reads the proxy from HTTPS_PROXY with
+// NODE_USE_ENV_PROXY=1). Every other host goes on as before.
 import { createServer, request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
+import { TLSSocket } from 'node:tls';
 
 /** Where this machine's own proxy is (the world's upstream), or null for a direct connection. */
 function upstream(env) {
@@ -26,13 +32,21 @@ function direct(host, list) {
 }
 
 /** Start the switch. Answers { url, env(extra), set(blocked), state(), close() }. */
-export async function startNetworkSwitch({ blocked = false, env = process.env } = {}) {
+export async function startNetworkSwitch({ blocked = false, env = process.env, intercept = null } = {}) {
   const machineProxy = upstream(env);
   // Hosts this machine reaches without its proxy keep doing so, through the switch: the app's own
   // NO_PROXY is loopback only, so nothing on the internet goes around the switch.
   const machineDirect = (env.NO_PROXY ?? env.no_proxy ?? '').split(',').map(item => item.trim()).filter(Boolean);
   const route = host => (machineProxy && !direct(host, machineDirect) ? machineProxy : null);
-  const state = { blocked, refused: 0, passed: 0, hosts: [] };
+  const state = { blocked, refused: 0, passed: 0, intercepted: 0, hosts: [] };
+  // The stand-in behind intercepted hosts: each decrypted request goes to intercept.to with its own path.
+  const target = intercept ? new URL(intercept.to) : null;
+  const standIn = intercept ? createServer((request, response) => {
+    state.intercepted += 1;
+    const onward = httpRequest({ host: target.hostname, port: Number(target.port), method: request.method, path: `${target.pathname.replace(/\/$/, '')}${request.url}`, headers: { ...request.headers, 'x-qa-intercepted-host': request.headers.host ?? '' } }, answer => { response.writeHead(answer.statusCode ?? 502, answer.headers); answer.pipe(response); });
+    onward.on('error', () => { try { response.writeHead(502).end(); } catch { request.socket.destroy(); } });
+    request.pipe(onward);
+  }) : null;
   const seen = host => { if (!state.hosts.includes(host) && state.hosts.length < 50) state.hosts.push(host); };
   const server = createServer((request, response) => {
     // A plain HTTP request with an absolute address.
@@ -57,6 +71,15 @@ export async function startNetworkSwitch({ blocked = false, env = process.env } 
     const [host, port] = String(request.url).split(':');
     seen(String(request.url));
     if (state.blocked) { state.refused += 1; socket.destroy(); return; }
+    if (intercept?.hosts.includes(host.toLowerCase())) {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n', () => {
+        const secure = new TLSSocket(socket, { isServer: true, key: intercept.key, cert: intercept.cert, ALPNProtocols: ['http/1.1'] });
+        secure.on('error', () => socket.destroy());
+        if (head?.length) socket.unshift(head);
+        standIn.emit('connection', secure);
+      });
+      return;
+    }
     state.passed += 1;
     const via = route(host);
     const onward = via ? connect(via.port, via.host) : connect(Number(port || 443), host);
@@ -83,6 +106,6 @@ export async function startNetworkSwitch({ blocked = false, env = process.env } 
     env: { HTTPS_PROXY: url, https_proxy: url, HTTP_PROXY: url, http_proxy: url, NO_PROXY: noProxy, no_proxy: noProxy },
     set(value) { state.blocked = Boolean(value); return { ...state }; },
     state: () => ({ ...state }),
-    close: () => new Promise(resolve => { for (const socket of tunnels) socket.destroy(); server.closeAllConnections?.(); server.close(() => resolve()); }),
+    close: () => new Promise(resolve => { for (const socket of tunnels) socket.destroy(); standIn?.closeAllConnections?.(); standIn?.close(); server.closeAllConnections?.(); server.close(() => resolve()); }),
   };
 }

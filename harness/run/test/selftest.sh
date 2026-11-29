@@ -5,6 +5,8 @@
 # the machine roles) and ends with "N/N expected verdicts correct"; any wrong one fails.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
+# The Shisa.AI stand-in and the network switch's interception (no app, no network).
+node "$here/stand-in-check.mjs"
 out=$(mktemp -d)
 RUN_SELFTEST=1 RUN_EXAM="$here/fake-exam.mjs" RUN_CATALOG="$here/cases" ABN_LANGS=en,ja node "$here/../run-suite.mjs" --version selftest --baseline previous --baselines "$here/baselines" --plan "$here/plan.json" --out "$out" --role selftest
 mkdir -p "$out/accept" && echo shot > "$out/accept/c1.txt"

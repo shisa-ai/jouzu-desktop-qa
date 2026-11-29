@@ -31,17 +31,24 @@
   scenario: U5
   priority: high
   type: functional
-  purpose: After sign-in the New session model list has the account's models without a restart; after sign-out they are gone.
-  preconditions: { world: shisa-stand-in }
+  purpose: After sign-in the New session model list has the account's models without a restart; after sign-out they are gone; another account lists its own models, not the first one's.
+  preconditions:
+    world: shisa-stand-in
+    state: Shisa.AI sign-in and the Shisa.AI gateway (api.shisa.ai) both go to the fixture's stand-in. Each sign-in is a new stand-in account with its own model (account 1 "QA Shisa Alpha", account 2 "QA Shisa Beta").
   steps:
     - do: Note the model list; sign in.
-      expect: The account's models are listed, without a restart.
+      expect: Within 30 s, without a restart, the account's model is listed; the model list was asked for with that account's key, through api.shisa.ai.
     - do: Sign out.
-      expect: Those models are gone.
+      expect: Within 30 s those models are gone.
+    - do: Sign in again (another account).
+      expect: That account's model is listed and the first account's is not; no problem is shown.
+  measures: [signInToModelsMs]
+  languages: [en, ja]
   automation:
-    status: gap
-    reason: The runtime always fetches the Shisa.AI model list from the fixed api.shisa.ai address and does not use the model-list address the sign-in returns, so a stand-in cannot serve it, and a real account needs a person to approve the sign-in in a browser.
-    note: Never checked by a person (docs/QA.md section 2, principle 2). Until it is automated the report lists it as not covered.
+    status: automated
+    impl: { file: release-playbook.mjs, case: "SIGN-002 The model list follows sign-in and sign-out without a restart" }
+    note: "The runtime asks the fixed address https://api.shisa.ai/v1/jouzu/model-catalog. In this world the world's network switch intercepts that one host for this run only, with a certificate of a CA made for the run that only the world's own processes trust (NODE_EXTRA_CA_CERTS in their environment); no certificate store of the machine or account is touched (#17)."
+  links: ["#17"]
 
 - id: IMG-001
   title: The image tool with a paid account and with ChatGPT

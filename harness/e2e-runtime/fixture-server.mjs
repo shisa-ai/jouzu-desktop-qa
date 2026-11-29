@@ -27,6 +27,9 @@ function imageSizes(messages) {
  *   { status: 401|404|429|500, message } each request is refused with that status and an
  *                                        OpenAI-style error body: key rejected, model
  *                                        gone, rate limited, provider failure
+ *   { status, error: {...}, retryAfter } the error object is given whole (the gateway's own
+ *                                        codes, e.g. 402 insufficient_balance or 429
+ *                                        free_allowance_exhausted) and Retry-After is set
  *   { status, times: n }                 only the next n requests are refused, then the
  *                                        fault clears itself (a failure a retry gets past)
  *   { reset: true }                      the connection drops before any answer
@@ -49,6 +52,38 @@ const faultBodies = {
   500: { code: 'server_error', type: 'server_error', message: 'The server had an error while processing your request.' },
 };
 
+/** The models of stand-in account n: account 1 has "QA Shisa Alpha", account 2 "QA Shisa Beta", and so on. */
+export function standInModel(n) {
+  const name = ['Alpha', 'Beta', 'Gamma', 'Delta'][(n - 1) % 4];
+  return { modelId: `qa-shisa-${name.toLowerCase()}`, name: `QA Shisa ${name}` };
+}
+
+// A catalog of the runtime's own schema (dist/catalog/fixtures/account-snapshot-v1.json), scoped to one account.
+function standInCatalog(n) {
+  const at = '2026-01-01T00:00:00Z';
+  const provider = 'ai.shisa.gateway';
+  const { modelId, name } = standInModel(n);
+  const profile = `${provider}/openai-ingress-v1`;
+  return {
+    format: 'jouzu.model-catalog', schemaVersion: '1.0', kind: 'snapshot',
+    catalogId: 'ai.shisa', revision: `qa-stand-in-${n}`, sequence: String(n), generatedAt: at,
+    source: { id: 'shisa:gateway', type: 'authenticated_gateway' },
+    scope: { complete: true, accountScoped: true, accountRef: `acct_qa_${n}`, includes: ['providers', 'routes', 'canonicalModels', 'modelOfferings', 'compatibilityProfiles'] },
+    dependencies: [],
+    providers: [{ id: provider, name: 'Shisa.AI', api: 'openai-chat-completions' }],
+    routes: [{ id: `${provider}/primary`, providerId: provider, compatibilityProfileIds: [profile], availability: { status: 'available', observedAt: at } }],
+    canonicalModels: [{ id: `qa/${modelId}@1`, developerId: 'qa', familyId: `qa/${modelId}` }],
+    modelOfferings: [{
+      id: `${provider}/${modelId}`, providerId: provider, modelId, name, canonicalModelId: `qa/${modelId}@1`,
+      routeIds: [`${provider}/primary`], compatibilityProfileIds: [profile], api: 'openai-chat-completions',
+      availability: { status: 'available', observedAt: at }, limits: { contextWindow: 32000, maxOutputTokens: 8192 },
+      modalities: ['text'], capabilities: ['text', 'streaming', 'tool_calling'],
+    }],
+    compatibilityProfiles: [{ id: profile, appliesTo: 'ingress', protocol: 'openai-chat-completions', instructionRoles: { accepted: ['system', 'user', 'assistant', 'tool'], preferred: 'system', developer: 'rewrite_to_system' } }],
+    matchRules: [], evidence: [], tombstones: [], extensions: {},
+  };
+}
+
 export function startFixtureServer(port = 0) {
   const requests = [];
   let fault = {};
@@ -66,8 +101,10 @@ export function startFixtureServer(port = 0) {
     });
   };
   // A stand-in for the Shisa.AI platform's device sign-in (JOUZU_SHISA_PLATFORM_URL=<fixture>/shisa):
-  // it hands out a device code, approves it on the second poll, and records every call.
-  const shisa = { calls: [], issued: 0 };
+  // it hands out a device code, approves it on the second poll, and records every call. Each
+  // approved sign-in is a different stand-in account n, with its own key (stand-in-secret-n) and
+  // organisation, so signing out and in again changes the account (SIGN-002).
+  const shisa = { calls: [], issued: 0, signedIn: 0, catalogs: [] };
   const standIn = (request, response) => {
     const path = request.url.slice('/shisa'.length).split('?')[0];
     const own = `http://${request.headers.host}`;
@@ -84,9 +121,10 @@ export function startFixtureServer(port = 0) {
       if (path === '/device/token') {
         shisa.polls += 1;
         if (shisa.polls < 2) return json(400, { error: 'authorization_pending' });
+        const n = ++shisa.signedIn;
         return json(200, {
-          api_key: { uuid: 'stand-in-key', secret: 'stand-in-secret', label: 'QA stand-in' },
-          org: { id: 'org-qa', name: 'QA organisation', slug: 'qa' }, user: { email: ['qa', 'example.invalid'].join(String.fromCharCode(64)) },
+          api_key: { uuid: `stand-in-key-${n}`, secret: `stand-in-secret-${n}`, label: `QA stand-in ${n}` },
+          org: { id: `org-qa-${n}`, name: `QA organisation ${n}`, slug: `qa-${n}` }, user: { email: ['qa', 'example.invalid'].join(String.fromCharCode(64)) },
           endpoints: { openai_base_url: `${own}/v1`, model_catalog_url: `${own}/shisa/catalog`, asr_realtime_url: `${own.replace('http', 'ws')}/shisa/asr` },
           link_token: 'stand-in-link', authorization_id: `auth-${shisa.issued}`, urls: {},
         });
@@ -95,7 +133,21 @@ export function startFixtureServer(port = 0) {
       json(404, { error: 'not_found' });
     });
   };
+  // A stand-in for the Shisa.AI gateway at https://api.shisa.ai, reached only through the network
+  // switch's intercept (the app keeps its fixed URL): GET /v1/jouzu/model-catalog answers the
+  // account of the bearer key with its own models; /v1/chat/completions is the normal chat fixture.
+  const gateway = (request, response) => {
+    const path = request.url.slice('/shisa-api'.length).split('?')[0];
+    const bearer = String(request.headers.authorization ?? '').replace(/^Bearer /u, '');
+    const n = Number(/^stand-in-secret-(\d+)$/u.exec(bearer)?.[1] ?? 0);
+    request.resume();
+    if (request.method !== 'GET' || path !== '/v1/jouzu/model-catalog') { response.writeHead(404).end(); return; }
+    shisa.catalogs.push({ account: n || null });
+    if (!n) { response.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: faultBodies[401] })); return; }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(standInCatalog(n)));
+  };
   const server = createServer((request, response) => {
+    if (request.method === 'GET' && request.url?.startsWith('/shisa-api/')) { gateway(request, response); return; }
     if (request.url === '/__fault') { control(request, response); return; }
     if (request.url === '/__shisa') { response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(shisa)); return; }
     if (request.url?.startsWith('/shisa/')) { standIn(request, response); return; }
@@ -113,11 +165,11 @@ export function startFixtureServer(port = 0) {
       if (fault.status) {
         refused += 1;
         request.resume();
-        const status = fault.status;
+        const { status, message, error, retryAfter } = fault;
         if (fault.times !== undefined && --fault.times <= 0) fault = {};
-        const message = fault.message;
-        response.writeHead(status, { 'content-type': 'application/json', ...(status === 429 ? { 'retry-after': '20' } : {}) });
-        response.end(JSON.stringify({ error: { ...faultBodies[status], ...(message ? { message } : {}) } }));
+        const wait = retryAfter ?? (status === 429 && !error ? 20 : undefined);
+        response.writeHead(status, { 'content-type': 'application/json', ...(wait !== undefined ? { 'retry-after': String(wait) } : {}) });
+        response.end(JSON.stringify({ error: error ?? { ...faultBodies[status], ...(message ? { message } : {}) } }));
         return;
       }
       if (fault.hang) {

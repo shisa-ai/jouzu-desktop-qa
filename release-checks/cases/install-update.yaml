@@ -252,8 +252,9 @@
   languages: [en]
   platforms: [windows]
   automation:
-    status: planned
-    note: "Needs the uninstaller's Delete app data check box driven in the update world (the world's uninstall is silent today). Never run against a real installation."
+    status: automated
+    impl: { file: update-playbook.mjs, case: "INST-005 Uninstall keeping or deleting data does what was chosen" }
+    note: "The uninstaller's own window is driven with Windows UI Automation (uninstall-ui.ps1). The product's uninstaller acts on the account's real Local AppData and AppData, so the case runs only where no Jouzu Desktop folder is there (otherwise no verdict), and removes all it made there afterwards. Never run against a real installation."
   links: ["#102", "#278"]
 
 - id: INST-006

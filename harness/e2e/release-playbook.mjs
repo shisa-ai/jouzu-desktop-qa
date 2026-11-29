@@ -1,10 +1,11 @@
 import { join } from "node:path";
 import {
-  SEL, add, allWords, ask, chatSession, control, conversation, conversationText, fault, freshSession, idle, judgeRecovers, lang,
+  SEL, add, allWords, ask, chatSession, control, conversation, conversationText, fault, firstProblem, freshSession, idle, judgeRecovers, lang,
   judgeNoEndlessWait, layout, openSettings, more, named, namedMore, newSession, now, page, problems, redSquarePng, replyArrives, runCases, sendButton,
   shots, sidebar, sleep, slug, stopButton, technical, textbox, typeAndSend, waitRowState, rowState, post, waiting, world, fixture, sendTimed,
 } from "./playbook-kit.mjs";
 import { webDriver } from "../e2e-runtime/app-window.mjs";
+import { standInModel } from "../e2e-runtime/fixture-server.mjs";
 
 /**
  * Release playbook: the main user paths, as cases the neutral runner runs one by one on
@@ -694,6 +695,135 @@ release("SIGN-001 Sign in to Shisa.AI and sign out", "U5", "In Settings the pers
   await page.keyboard.press("Escape");
   // Everyday use is unchanged: the fixture model still answers.
   await judgeRecovers(c);
+}, ["en", "ja"], "shisa-stand-in");
+
+// The Shisa.AI gateway (api.shisa.ai, a fixed address) is the fixture's stand-in in this world: the
+// world's network switch intercepts it for this run only (abnormal-exam.mjs, shisa-stand-in). Each
+// sign-in is a new stand-in account n with its own models (fixture-server.mjs standInModel).
+
+/** Sign in from Settings and wait until the app says it is connected; answers the account signed in, or null. */
+async function signInStandIn(c) {
+  const dialog = await openSettings(SIGN.providers);
+  const signIn = dialog.getByRole("button", { name: SIGN.signIn, exact: true }).first();
+  if (!await signIn.waitFor({ timeout: 15_000 }).then(() => true, () => false)) { c.fail("Settings offers no Shisa.AI sign-in"); await shot(c, "no-sign-in"); return null; }
+  await signIn.click();
+  const connected = await dialog.getByText(SIGN.connected, { exact: false }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+  await page.keyboard.press("Escape");
+  if (!connected) { c.fail("30 s after the device was approved the app does not say it is connected"); await shot(c, "not-connected"); return null; }
+  return (await standIn()).signedIn;
+}
+async function signOutStandIn(c) {
+  const dialog = await openSettings(SIGN.providers);
+  const signOut = dialog.getByRole("button", { name: SIGN.signOut, exact: true }).first();
+  if (!await signOut.isVisible().catch(() => false)) { c.fail("no Sign out while signed in"); await page.keyboard.press("Escape"); return false; }
+  await signOut.click();
+  const back = await dialog.getByRole("button", { name: SIGN.signIn, exact: true }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+  await page.keyboard.press("Escape");
+  if (!back) c.fail("30 s after Sign out the app does not show the signed-out state");
+  return back;
+}
+const modelButton = () => page.getByRole("button", { name: { en: "Model", ja: "モデル", "zh-Hans": "模型", "zh-Hant": "模型" }[lang], exact: true }).first();
+/** The model list of a new session, as the person sees it. */
+async function listedModels() {
+  await freshSession();
+  if (!await modelButton().isVisible().catch(() => false)) return null;
+  await modelButton().click();
+  const items = page.getByRole("menuitemradio");
+  await items.first().waitFor({ timeout: 10_000 }).catch(() => {});
+  const listed = (await items.allInnerTexts()).map(text => text.replace(/\s+/g, " ").trim());
+  await page.keyboard.press("Escape");
+  return listed;
+}
+/** Waits up to 30 s, without a restart, for the model list to have (or not have) a model; answers the last list. */
+async function modelsUntil(wanted, timeout = 30_000) {
+  const end = now() + timeout;
+  let listed = [];
+  do {
+    listed = await listedModels() ?? [];
+    if (wanted(listed)) return { ok: true, listed };
+    await sleep(2_000);
+  } while (now() < end);
+  return { ok: false, listed };
+}
+const hasModel = (listed, n) => listed.some(text => text.includes(standInModel(n).name));
+const anyStandIn = listed => listed.some(text => /QA Shisa /.test(text));
+async function needsStandIn(c) {
+  const state = await worldGet("/state");
+  if (state.world !== "shisa-stand-in") { c.noVerdict("this case needs the Shisa.AI stand-in world (ABN_WORLD=shisa-stand-in)"); return false; }
+  return true;
+}
+
+release("SIGN-002 The model list follows sign-in and sign-out without a restart", "U5", "After sign-in the New session model list has the signed-in account's models without a restart; after sign-out they are gone; signing in to another account lists that account's models, not the first one's. (The model list comes from the Shisa.AI stand-in, which answers each account's key with that account's own models.)", async c => {
+  if (!await needsStandIn(c)) return;
+  const before = await listedModels();
+  if (before === null) { c.fail("a new session shows no model button"); await shot(c, "no-model"); return; }
+  if (anyStandIn(before)) c.fail(`before sign-in the list already has Shisa.AI account models: ${before.join(" | ")}`);
+  const first = await signInStandIn(c);
+  if (!first) return;
+  const start = now();
+  const listedFirst = await modelsUntil(listed => hasModel(listed, first));
+  if (!listedFirst.ok) { c.fail(`30 s after sign-in the account's model (${standInModel(first).name}) is not listed: ${listedFirst.listed.join(" | ")}`); await shot(c, "not-listed"); }
+  else c.metric("signInToModelsMs", now() - start);
+  const asked = (await standIn()).catalogs;
+  if (!asked.some(item => item.account === first)) c.fail("the model list was not asked for with the signed-in account's key");
+  if ((await worldGet("/state")).intercepted < 1) c.fail("nothing went to the Shisa.AI stand-in: the app did not ask api.shisa.ai through the world's network switch");
+  if (!await signOutStandIn(c)) return;
+  const gone = await modelsUntil(listed => !anyStandIn(listed));
+  if (!gone.ok) { c.fail(`30 s after sign-out the account's models are still listed: ${gone.listed.filter(text => /QA Shisa /.test(text)).join(" | ")}`); await shot(c, "still-listed"); }
+  // Another account: its own models, and none of the first account's.
+  const second = await signInStandIn(c);
+  if (!second) return;
+  const listedSecond = await modelsUntil(listed => hasModel(listed, second));
+  if (!listedSecond.ok) c.fail(`after signing in to another account its model (${standInModel(second).name}) is not listed: ${listedSecond.listed.join(" | ")}`);
+  if (hasModel(listedSecond.listed, first)) c.fail(`after signing in to another account the first account's model (${standInModel(first).name}) is still listed`);
+  for (const item of await problems()) c.fail(`a problem is shown: "${item.text}"`);
+  await signOutStandIn(c);
+}, ["en", "ja"], "shisa-stand-in");
+
+// The words a quota problem and a sign-in problem are told by (en, ja). A quota problem may name the
+// plan, the balance, the free allowance or credit; it must not tell the person to sign in again.
+const QUOTA = {
+  en: { quota: /quota|allowance|balance|credit|used up|top up|top-up|plan/i, signIn: /sign in again|log in again|invalid|expired|not signed in|re-?authenticate/i },
+  ja: { quota: /クォータ|残高|無料枠|上限|使い切|クレジット|チャージ|プラン/, signIn: /再ログイン|もう一度ログイン|無効|期限切れ|ログインしていません/ },
+}[lang];
+
+release("PROV-008 An exhausted Shisa.AI quota says the quota is used up", "U6", "When the plan's quota is used up the person is told so and what to do, not that the sign-in is invalid; the message and the sign-in are kept. The stand-in answers as the gateway does today: 402 insufficient_balance (no credit left) and 429 free_allowance_exhausted (the free allowance used up), each with its nested error object.", async c => {
+  if (!await needsStandIn(c)) return;
+  const account = await signInStandIn(c);
+  if (!account) return;
+  const { name, modelId } = standInModel(account);
+  const listed = await modelsUntil(models => hasModel(models, account));
+  if (!listed.ok) { c.fail(`the signed-in account's model (${name}) is not listed: ${listed.listed.join(" | ")}`); await shot(c, "not-listed"); await signOutStandIn(c); return; }
+  const answers = [
+    { what: "402 insufficient_balance", body: { status: 402, error: { code: "insufficient_balance", type: "insufficient_balance", message: "Insufficient balance. Add credit to continue." } } },
+    { what: "429 free_allowance_exhausted", body: { status: 429, retryAfter: 3600, error: { code: "free_allowance_exhausted", type: "free_allowance_exhausted", message: "Free allowance exhausted. Upgrade your plan or wait for it to reset." } } },
+  ];
+  for (const { what, body } of answers) {
+    await freshSession();
+    await modelButton().click();
+    await page.getByRole("menuitemradio").filter({ hasText: name }).first().click({ timeout: 10_000 }).catch(() => c.fail(`could not choose ${name}`));
+    const before = (await requests()).length;
+    await fault(body);
+    const { prompt } = ask();
+    const start = await typeAndSend(prompt);
+    const shown = await firstProblem(start, 30_000);
+    await fault({});
+    const used = (await requests()).slice(before).map(request => request.model);
+    if (!used.includes(modelId)) c.fail(`${what}: the Shisa.AI stand-in was not asked with ${modelId} (asked: ${used.join(", ") || "nothing"})`);
+    if (!shown) { c.fail(`${what}: nothing was shown within 30 s`); await shot(c, slug(what)); continue; }
+    const text = shown.list.map(item => item.text).join(" | ");
+    c.note(`${what}: ${text.slice(0, 200)}`);
+    if (!QUOTA.quota.test(text)) c.fail(`${what}: the problem does not say the quota is used up: "${text.slice(0, 160)}"`);
+    if (QUOTA.signIn.test(text)) c.fail(`${what}: the problem says the sign-in is invalid: "${text.slice(0, 160)}"`);
+    if (!(await conversationText()).includes(prompt)) c.fail(`${what}: the sent message is not kept in the conversation`);
+    await shot(c, slug(what));
+    await idle(15_000);
+  }
+  // The sign-in is kept: Settings still says connected.
+  const dialog = await openSettings(SIGN.providers);
+  if (!await dialog.getByText(SIGN.connected, { exact: false }).first().isVisible().catch(() => false)) c.fail("after the quota problems the app is no longer signed in");
+  await page.keyboard.press("Escape");
+  await signOutStandIn(c);
 }, ["en", "ja"], "shisa-stand-in");
 
 // ---- U4: new sessions, Stop, steer and the queue ----
